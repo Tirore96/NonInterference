@@ -17,7 +17,6 @@ Open Scope order_scope.
 Variable d : Order.disp_t.
 Variable L : bPOrderType d.
 
-(*Possible instantiations of L are bool, nat, etc...*)
 Definition level := L.
 
 Ltac con := constructor.
@@ -37,7 +36,6 @@ Ltac split_ando :=
     | H : ex _ |- _ => destruct H
     end; auto.
 
-
 Ltac split_and :=
   intros;
    repeat
@@ -49,7 +47,6 @@ Ltac split_and :=
     | |- is_true (_ && _) => apply /andP ; con
     | H : ex _ |- _ => destruct H
     end; auto;subst.
-
 
 Ltac ssa' := rewrite ?inE;simpl in *; split_and;try done.
 Ltac ssa := rewrite ?inE;simpl in *; split_ando;try done.
@@ -66,13 +63,7 @@ Ltac case_if := match goal with
 
 Definition order (b1 b2 : level) := b1 <= b2.
 
-
-(* A characterised equivalence on [A].  At each level, [rel l] is an equivalence,
-   so it partitions [A] into classes an observer at that level cannot tell apart,
-   and the last field characterises [dis l] as one of those classes, the
-   distinguished class, which is empty when the level hides nothing.  Both
-   fields weaken downwards: a lower observer sees less.
-   Paper: Section II-B. *)
+(* === Characterised equivalences === *)
 Record cEquiv (A : Set) :=
         CEquiv {
            dis : level -> A -> Prop;
@@ -89,16 +80,11 @@ Inductive Ty : Set := Nat | Times : Ty -> Ty -> Ty | Bool
                  | Option : Ty -> Ty | Sum : Ty -> Ty -> Ty
                  | Unit | Empty.
 
-(*Derive NoConfusion for Ty.
-Derive EqDec for Ty.*)
-
 Definition Ty_indDef := [indDef for Ty_rect].
 Canonical Ty_indType := IndType Ty Ty_indDef.
 Definition Ty_hasDecEq := [derive hasDecEq for Ty].
 HB.instance Definition _ := Ty_hasDecEq.
 
-(* Dependent pairs over [Ty] are injective without any axiom, since [Ty] has
-   decidable equality (Hedberg). *)
 Lemma Ty_eq_dec (x y : Ty) : {x = y} + {x <> y}.
 Proof. case: (x =P y); by [left | right]. Qed.
 
@@ -118,7 +104,7 @@ Fixpoint interp (t : Ty) : Set :=
   end.
 Notation "[ i ]" := (interp i).
 
-(** Process type **)
+(* === Processes and reduction === *)
 Inductive Proc : Ty -> Ty -> Set :=
 | out  : forall {I O : Ty}, interp O -> Proc I O  
 | map   : forall {I I' O O' : Ty}, (interp I -> interp I') -> (interp O -> interp O') -> Proc I' O -> Proc I O'
@@ -166,8 +152,6 @@ Inductive reduceO : forall (I O : Ty), Proc I O -> [O] -> Proc I O -> Prop :=
 | reduce_loopO (O :Ty) (p p' p'' : Proc O O) (o : [O]) : reduceO p o p' -> reduceI p' o p'' -> reduceO (loop p) o (loop p'').
 Hint Constructors reduceO : core.
 
-(* Reduction as functions.  Every process can take an input step and an output
-   step, and [stepI] / [stepO] compute them. *)
 Fixpoint stepI (I O : Ty) (p : Proc I O) : [I] -> Proc I O :=
   match p in Proc I O return [I] -> Proc I O with
   | @out _ _ o => fun _ => out o
@@ -218,7 +202,6 @@ Proof.
   - destruct (stepO p); simpl in *; eauto.
 Qed.
 
-(* Reduction is deterministic: it agrees with [stepI] and [stepO]. *)
 Lemma reduceI_fun : forall (I O : Ty) (p : Proc I O) i p',
     reduceI p i p' -> p' = stepI p i.
 Proof.
@@ -240,11 +223,6 @@ Proof.
   all: reflexivity.
 Qed.
 
-(* Inversion of a reduction, one lemma per rule.  The relations are indexed by
-   the input and output types, so [inversion] and [dependent destruction] on
-   them need injectivity of dependent pairs, and with it the axiom
-   [eq_rect_eq].  These lemmas go through determinism instead and use no axiom.
-   Each states the premises of its rule, as [dependent destruction] would. *)
 Section Inversion.
 Implicit Types (I O V : Ty).
 
@@ -332,7 +310,6 @@ Proof.
 Qed.
 End Inversion.
 
-(* Case analysis with the cases in the order of the reduction rules. *)
 Lemma option_rule_order (A : Type) (P : option A -> Prop) :
   P None -> (forall a, P (Some a)) -> forall o, P o.
 Proof. by move=> ? ? []. Qed.
@@ -340,9 +317,6 @@ Proof. by move=> ? ? []. Qed.
 Lemma bool_rule_order (P : bool -> Prop) : P false -> P true -> forall b, P b.
 Proof. by move=> ? ? []. Qed.
 
-(* Use an equation produced by an inversion lemma: substitute a variable side,
-   split an equation between pairs or options, or close the goal when the two
-   sides start with different constructors. *)
 Ltac use_eq E :=
   match type of E with
   | ?a = ?b =>
@@ -354,7 +328,6 @@ Ltac use_eq E :=
           | idtac ]
   end.
 
-(* Invert one reduction hypothesis whose process is a constructor term. *)
 Ltac inv_red H :=
   match type of H with
   | reduceI (out _) _ _ => apply inv_outI in H; use_eq H
@@ -402,7 +375,6 @@ Ltac inv_red H :=
   | reduceO (loop _) _ _ =>
       apply inv_loopO in H; let H2 := fresh "H" in let E := fresh "E" in
       destruct H as (? & ? & H & H2 & E); use_eq E
-  (* A defined process: unfold it to its head constructor first. *)
   | reduceI ?p _ _ =>
       let q := eval hnf in p in
       (tryif constr_eq p q then fail else change p with q in H; inv_red H)
@@ -410,18 +382,12 @@ Ltac inv_red H :=
       let q := eval hnf in p in
       (tryif constr_eq p q then fail else change p with q in H; inv_red H)
   end
-(* A scrutinee that is not yet a constructor (a pair, an option, a boolean):
-   evaluate it if it computes to one, and otherwise split on it, keeping an
-   equation, as [dependent destruction] would.  The cases come in the order of
-   the rules. *)
 with split_scrutinee H x :=
   first
     [ is_var x; split_var H x
     | let x' := eval vm_compute in x in
       tryif constr_eq x x' then fail else (change x with x' in H; inv_red H)
     | let Ex := fresh "Ex" in destruct x eqn:Ex; inv_red H ]
-(* Split a variable, with the cases in the order of the rules ([None] before
-   [Some], [false] before [true]). *)
 with split_var H x :=
   let T := type of x in let T := eval hnf in T in
   lazymatch T with
@@ -429,7 +395,6 @@ with split_var H x :=
   | bool => destruct x using bool_rule_order; inv_red H
   | _ => destruct x; inv_red H
   end.
-
 
 Ltac check_if_var x :=
   first [ is_var x;fail 1 "Term" x "is not a bare variable" | idtac ].
@@ -440,20 +405,15 @@ Ltac match_dd_once :=
     | H : reduceO ?p _ _ |- _ => check_if_var p; inv_red H
     end.
 
-
 Ltac match_dd := 
    repeat match_dd_once.
 
 Ltac match_dd_o := 
    repeat (match_dd_once;eauto).
 
-(* Invert every output step before any input step.  In a feedback loop the
-   next input is computed from the last output, so inverting outputs first
-   lets the input steps' arguments evaluate to constructors. *)
 Ltac match_dd_out_first :=
   repeat (match goal with H : reduceO ?p _ _ |- _ => check_if_var p; inv_red H end);
   match_dd.
-
 
 Inductive Trace (I O : Ty) (ORel : cEquiv [O]) (l : level) : list ([I] + [O]) -> Proc I O -> Prop :=
 | TR0 p : Trace ORel l nil p
@@ -478,9 +438,7 @@ Definition NI_l (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (l : level) (
   (forall t i n, dis IRel l i -> Trace ORel l t p -> Trace ORel l (insert n (inl i) t) p) /\
   (forall t i n, dis IRel l i -> Trace ORel l (insert n (inl i) t) p -> Trace ORel l t p).
 
-
 Definition NI (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O) := forall l, NI_l IRel ORel l p.
-
 
 Definition false_equiv : cEquiv ([Bool]).
   refine (@CEquiv _
@@ -499,9 +457,7 @@ Defined.
 Definition levelPred := level -> Prop.
 Definition presP (P:levelPred) := forall x0 x1, order x0 x1 -> P x0 -> P x1.
 
-(* The base equivalence (paper, Definition 2): the levels in the upward-closed set
-   S see the values exactly; every other level relates and hides them all.  The
-   public and private equivalences and the unit's are its instances. *)
+(* === Base, pair, and sum equivalences === *)
 Definition base_equiv (S : levelPred) (HS : presP S) (A : Ty) : cEquiv ([A]).
   refine (@CEquiv _ (fun l _ => ~ S l) (fun l x y => ~ S l \/ x = y) _ _ _ _).
   - move=> l. con.
@@ -526,12 +482,10 @@ Qed.
 Lemma presP_nonbot : presP (fun l => l <> \bot).
 Proof. move=> l0 l1 Hord H0 E. subst. apply: H0. exact: order_bot. Qed.
 
-(* Public: every level sees the values. *)
 Definition public_equiv (A : Ty) : cEquiv ([A]) := base_equiv presP_all A.
 
 Lemma public_equiv_eq : forall (A : Ty) l x y, rel (public_equiv A) l x y -> x = y.
 Proof. by move=> A l x y [H|//]; case: (H I). Qed.
-
 
 Lemma not_booleq : forall (A : eqType) (a : A), a != a -> False.
 Proof.
@@ -541,11 +495,8 @@ done.
 Qed.
 Hint Resolve not_booleq.
 
-(* Private: every level but the bottom sees the values. *)
 Definition private_equiv (A : Ty) : cEquiv ([A]) := base_equiv presP_nonbot A.
 
-(* Views of the private equivalence: above the bottom it is equality, at the
-   bottom it relates and hides every value. *)
 Lemma private_not_bot (A : Ty) l (x y : [A]) : l <> \bot -> x = y -> rel (private_equiv _) l x y.
 Proof. by move=> _ ->; right. Qed.
 
@@ -574,7 +525,6 @@ split.
 - by case=> [[N ->]|->]; [right|left].
 Qed.
 
-
 Lemma dis_rel_dis : forall (I : Ty) (IRel : cEquiv [I]) l x y, dis IRel l x -> rel IRel l x y -> dis IRel l y.
 Proof.
   intros. de IRel. apply/i;eauto.
@@ -589,9 +539,7 @@ Proof.
   intros. de IRel;eauto. apply/i;eauto.
 Qed.
 
-
 Hint Resolve dis_rel_dis dis_rel_dis2 dis_dis_rel.
-
 
 Lemma rel_refl : forall (A : Ty) (ARel : cEquiv [A]) l x, rel ARel l x x.
 Proof.
@@ -623,10 +571,6 @@ Qed.
 
 Hint Resolve rel_refl rel_sym rel_trans cEquiv_rule1 cEquiv_rule2 cEquiv_rule3.
 
-(* The four pair equivalences differ only in which component makes a pair
-   unobservable.  Taking that predicate as a parameter forces the rest: two
-   pairs are related componentwise, or by both being unobservable.  The four
-   cEquiv obligations are then discharged once instead of four times. *)
 Definition eqpair_aux {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O])
                       (D : level -> [Times I O] -> Prop) :
   (forall l0 l1, order l0 l1 -> forall x, D l1 x -> D l0 x) ->
@@ -649,9 +593,6 @@ Definition eqpair_aux {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O])
     case. case=> Ha Hb. apply/(HD _ x); eauto. case. ssa.
 Defined.
 
-(* eqpair is left concrete on purpose.  It is the equivalence the models are built
-   from, and going through eqpair_aux would leave every goal about it carrying a
-   [\/ False /\ False] disjunct that no longer splits like a conjunction. *)
 Definition eqpair {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([Times I O]).
   refine (@CEquiv _
             (fun (l : level) _ => False)
@@ -679,10 +620,6 @@ Definition eqpair_LR {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv
            (fun l io => dis IRel l io.1 /\ dis ORel l io.2)); ssa; eauto.
 Defined.
 
-(* A sum equivalence that relates a Sum tag-by-tag and never relates an inl to
-   an inr.  Which inl values are unobservable is the parameter [D]; an inr never
-   is.  Its one instance is [eqsum], at D = False; [eqsum_aux_R] below is its
-   mirror image, for [eqsum_R]. *)
 Definition eqsum_aux {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O])
                      (D : level -> [I] -> Prop) :
   (forall l0 l1, order l0 l1 -> forall i, D l1 i -> D l0 i) ->
@@ -714,7 +651,6 @@ Definition eqsum {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([S
   apply:(@eqsum_aux _ _ IRel ORel (fun l i => False)); ssa.
 Defined.
 
-(* The mirror image of [eqsum_aux]: an inr may be unobservable, an inl never is. *)
 Definition eqsum_aux_R {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O])
                        (D : level -> [O] -> Prop) :
   (forall l0 l1, order l0 l1 -> forall o, D l1 o -> D l0 o) ->
@@ -742,13 +678,9 @@ Definition eqsum_aux_R {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O])
   - move=> l x Hx y. de x; de y; con; ssa; eauto.
 Defined.
 
-(* [eqsum_R] (written ≐1 +_R ≐2) hides the right side: an inr is unobservable
-   exactly when its payload is, an inl never.  An inl and an inr are never
-   related; as no inl is unobservable, this is the sum rule of the paper. *)
 Definition eqsum_R {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([Sum I O]).
   apply:(@eqsum_aux_R _ _ IRel ORel (dis ORel)); ssa; eauto.
 Defined.
-
 
 Definition eqmaybe_dis {V : Ty} (P: levelPred) (VRel : cEquiv [V]) l (v : [Option V]) := if v is Some v' then dis VRel l v' else ~ P l.
 Definition eqmaybe {V : Ty} (P: levelPred) (VRel : cEquiv [V]) : presP P -> cEquiv ([Option V]).
@@ -799,7 +731,6 @@ Definition Option_presP_aware (BRel : cEquiv [Bool]) : presP (fun l => aware BRe
   have: rel0 x0 true v'. eauto. move/H0. ssa. eauto.
 Qed.
 
-
 Definition Option_presP_nobody : presP (fun _ => False).
   rewrite /presP. eauto.
 Qed.
@@ -824,15 +755,6 @@ Definition eqmaybe_nobody {V : Ty} (VRel : cEquiv [V]) : cEquiv ([Option V]).
   apply:eqmaybe. apply VRel. apply:Option_presP_nobody.
 Defined.
 
-
-(* --- Sums that hide both sides ---
-   Sums have three formers: [eqsum] (hides nothing), [eqsum_R] (hides the right
-   side) and [eqsum_LR] below (hides both).  The paper uses only [eqsum]: every
-   injection the model hides is an option's [None], at [eqmaybe] (the paper's
-   A_{⊥^K}).  [eqsum_LR] serves the concrete private user's own loop. *)
-
-(* Each injection is unobservable exactly when its payload is, and an inl is
-   related to an inr exactly when both are unobservable. *)
 Definition eqsum_LR {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([Sum I O]).
   refine (@CEquiv _
             (fun l x => match x with | inl i => dis IRel l i | inr o => dis ORel l o end)
@@ -855,7 +777,6 @@ Definition eqsum_LR {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv 
   - move=> l0 l1 Hord [x|x] /=; eauto.
   - move=> l [x|x] Hx [y|y] /=; split; eauto; try (by case); try (by move=> ?; split).
 Defined.
-
 
 Lemma rel_eq : forall (I : Set) (IRel : cEquiv I) (x : I) l, rel IRel l x x.
 Proof.
@@ -936,7 +857,7 @@ Ltac controlled_eauto :=
     | |- _ => eauto                        
     end.
 
-Ltac rewr := idtac. (*updated later*)
+Ltac rewr := idtac.
 Ltac reduce_tac :=
   (try rewr);
    (repeat
@@ -946,15 +867,12 @@ Ltac reduce_tac_v :=
   (try rewr);(rewrite ?eqxx /= /xor /= );
    repeat first [reduce_once_v;first try econ | swi_instans].
 
-
 Definition f_NI {I O :Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I] -> [O]) := forall (l : level) (i i' : [I]), rel IRel l i i' -> rel ORel l (f i) (f i').
 Definition f_PU {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I] -> [O]) := forall l (i : [I]), dis IRel l i -> dis ORel l (f i).
 Definition f_NI_PU {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I] -> [O])  := f_NI IRel ORel f /\ f_PU IRel ORel f.
 Definition fv_NI (I O V: Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (VRel : cEquiv [V])  (f : [I] -> [V] -> [O]) := forall l (i i' : [I]), rel IRel l i i' -> forall (v v' : [V]), rel VRel l v v' -> rel ORel l (f i v) (f i' v').
-Definition f_EP (I V: Ty) (IRel : cEquiv [I]) (VRel : cEquiv [V]) (f : [I] -> [V] -> [V]) := forall l i, dis IRel l i -> forall v, rel VRel l (f i v) v. (*equivalence preserving*)
+Definition f_EP (I V: Ty) (IRel : cEquiv [I]) (VRel : cEquiv [V]) (f : [I] -> [V] -> [V]) := forall l i, dis IRel l i -> forall v, rel VRel l (f i v) v.
 
-
- (*fixed typo in paper: In conclusion, replaced I with Bool * I  *)
 Lemma rel_eqpair : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, rel (eqpair ARel BRel) l a b -> rel ARel l a.1 b.1 /\ rel BRel l a.2 b.2.
 Proof.
   ssa.
@@ -1033,10 +951,9 @@ Qed.
 Lemma f_PU_id (A : Ty) B : @f_PU A A B B id.
   rewrite /f_PU. done.
 Qed.  
-Hint Resolve (*f_NI_eq*) f_NI_id f_PU_id.
+Hint Resolve  f_NI_id f_PU_id.
 
 Ltac mrw := rewrite /f_NI /f_PU /fv_NI /f_EP.
-
 
 Lemma f_NI_snd_eqpair : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]), f_NI (eqpair ARel BRel) BRel snd. 
 Proof.
@@ -1049,7 +966,6 @@ mrw. intros. apply rel_eqpair_LR in H. ssa.
 Qed.
 
 Hint Resolve f_NI_snd_eqpair f_NI_snd_eqpair_LR: tempdb.
-
 
 Lemma rel_eqsum : forall (A B : Ty) (a1 a2 : [A]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, rel ARel l a1 a2 -> rel (eqsum ARel BRel) l (inl a1) (inl a2). 
 Proof. ssa.
@@ -1091,8 +1007,6 @@ Lemma dis_eqsum_LR2 : forall (A B : Ty) (a : [A]) (ARel : cEquiv [A]) (BRel : cE
 Proof. ssa.
 Qed.
 
-(* Under eqsum_LR with a right side of which nothing is unobservable, as for a
-   loop's events when outputs are never hidden, the tags agree. *)
 Lemma eqsum_LR_split (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l i0 i1 :
   (forall b, ~ dis BRel l b) -> rel (eqsum_LR ARel BRel) l i0 i1 ->
   (exists i0' i1', i0 = inl i0' /\ i1 = inl i1' /\ rel ARel l i0' i1') \/
@@ -1104,7 +1018,6 @@ Proof.
   - by case=> /HB.
   - by right; exists b, b'.
 Qed.
-
 
 Lemma rel_eqpair_to_L : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l x y, rel (eqpair ARel BRel) l x y -> rel (eqpair_L ARel BRel) l x y.
 Proof.
@@ -1124,12 +1037,10 @@ Lemma rel_eqmaybe_all : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel ARel l x 
 Proof. ssa.
 Qed.
 
-
 Lemma level_not : forall (l : level), ~ (l <> \bot) -> l = \bot.
   intros. de (eqVneq l \bot). exfalso. apply H. intro. subst. by rewrite eqxx in i.
 Qed.
 Hint Resolve level_not.
-
 
 Ltac inner_match H := match H with
                       | context[match ?x with _ => _ end] => first [ inner_match x | idtac x;de x ]
@@ -1171,7 +1082,6 @@ Qed.
 Lemma rel_eqmaybe_nobody2 : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel ARel l x y -> rel (eqmaybe_nobody ARel) l (Some x) (Some y).
 Proof. ssa.
 Qed.
-
 
 Lemma rel_eqmaybe_all_aux : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel (eqmaybe_all ARel) l x y -> match x,y with
                                                                                               | Some x', Some y' => rel ARel l x' y'
@@ -1221,7 +1131,6 @@ Qed.
 
 Definition is_inl (A B : Set) (x : A + B) := if x is inl _ then true else false.
 Definition is_inr (A B : Set) (x : A + B) := if x is inr _ then true else false.
-
 
 Lemma aware_public : aware (public_equiv Bool) true \bot.
 Proof. move=> v' [H|<-]; [by case: H|by split=> // H; apply: H]. Qed.

@@ -14,23 +14,15 @@ Open Scope order_scope.
 
 Require Export NonInterference.theories.concrete_system.
 
-(* =================================================================
-   model_immediate: normal interrupt handling, [model] at the immediate policy,
-   and its behaviour on the concrete system.
-   ================================================================= *)
+(* Immediate interrupt policy and its concrete traces. *)
 
 Definition false_ir_bits : [ir_bits] := (false,false).
 Definition false_ic : [ic] := ((false,false),(false_ir_bits,false_ir_bits)).
 Definition immediate_init : [state_type] := ((initial_pid,false),(false,(0,false_ic))).
 
-(* Observe every handler's output: a finished handler unmasks everything, and a
-   finished timer handler also requests a reschedule.  The two policies differ
-   in which output they observe ([observe_timer_output] in model_sliced.v). *)
 Definition observe_handler_output (o : [T_out]) (v : [state_type])  :=
   if is_ir_out_done o is Some ir then let v := unset_masks v in if ir is timer_irq then update_re_sched v true else v else v.
 
-(* model_immediate p_pub p_priv p_sched =
-     model immediate_init observe_handler_output id p_pub p_priv p_sched *)
 Definition model_immediate (runtime : nat)  (p_pub : Proc Empty Unit)
   (p_priv : Proc Bool Bool)
   (p_sched : Proc Empty Bool) : Proc T_in (T_out) :=

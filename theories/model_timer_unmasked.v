@@ -14,13 +14,7 @@ Open Scope order_scope.
 
 Require Export NonInterference.theories.model_sliced.
 
-(* =================================================================
-   model_timer_unmasked: [model] at a second instance of the general theorem
-   [model_policy_NI].  It is the sliced policy, except that a boundary leaves the
-   timer unmasked.  The timer handler can then run inside a slice, and its
-   completion reloads the counter, so masking the timer fixes the length of a
-   slice and is not what security rests on.
-   ================================================================= *)
+(* Timer-unmasked interrupt policy and its concrete traces. *)
 
 Definition queue_unmasked (v : [state_type]) : [state_type] :=
   update_ir_pending (unset_masks v) nop_irq true.
@@ -46,7 +40,6 @@ Definition model_timer_unmasked (runtime runs : nat)  (p_pub : Proc Empty Unit)
 Section TimerUnmaskedInvariant.
 Variables (runtime runs : nat).
 
-(* The branches of [tick_unmasked], as for [tick_slice]. *)
 Lemma tick_unmasked_close v : get_slice_count v = 1 ->
   [/\ get_slice_count (tick_unmasked runtime v) = 0,
       get_ir_mask (tick_unmasked runtime v) nop_irq = true &
@@ -70,7 +63,6 @@ Proof. rewrite /tick_unmasked => -> /negbTE ->. by split => // -[]. Qed.
 Lemma tick_unmasked_none v : get_slice_count v = 0 -> tick_unmasked runtime v = v.
 Proof. by rewrite /tick_unmasked => ->. Qed.
 
-(* {secret_gated} unmasked_service o {secret_gated_at_boundary} *)
 Lemma unmasked_service_gated (o : [T_out]) v :
   secret_gated v -> secret_gated_at_boundary (unmasked_service runtime runs o v).
 Proof.
@@ -100,26 +92,19 @@ Qed.
 
 End TimerUnmaskedInvariant.
 
-
-(* The concrete instance, with the slice of model_sliced.v. *)
 Definition model_timer_unmasked_concrete :=
   model_timer_unmasked handler_runtime slice_runs p_pub_concrete p_priv_concrete scheduler.
 
-(* With no timer interrupt inside a slice the runs are those of [model_sliced]. *)
 Lemma trace_timer_unmasked_no_dI' l : Trace (public_equiv _) l sliced_no_dI' model_timer_unmasked_concrete.
 Proof. rewrite /model_timer_unmasked_concrete /model_timer_unmasked. rewr;simpl;rewr;simpl;rewr;simpl;rewr. do 12 trace_step. trace_last. Qed.
 
 Lemma trace_timer_unmasked_with_dI' l : Trace (public_equiv _) l sliced_with_dI' model_timer_unmasked_concrete.
 Proof. rewrite /model_timer_unmasked_concrete /model_timer_unmasked. rewr;simpl;rewr;simpl;rewr;simpl;rewr. do 13 trace_step. trace_last. Qed.
 
-(* A timer interrupt arrives during the first NOP run.  At the next boundary the
-   timer handler runs, inside the slice, and its completion reloads the counter:
-   the slice lasts eight output steps where [sliced_no_dI'] has four. *)
 Definition timer_in_slice' : seqtype' := [::out_get';out_get';out_get';tI';out_get';tmr_step';tmr_done';nop_step';tI';nop_done';tmr_step';tmr_done';nop_step';nop_done';nop_step';nop_done';sched_priv';out_nop'].
 
 Lemma trace_timer_in_slice' l : Trace (public_equiv _) l timer_in_slice' model_timer_unmasked_concrete.
 Proof. rewrite /model_timer_unmasked_concrete /model_timer_unmasked. rewr;simpl;rewr;simpl;rewr;simpl;rewr. do 17 trace_step. trace_last. Qed.
-
 
 Definition timer_unmasked_states :=
   run_states sliced_init (@observe_timer_output handler_runtime slice_runs)
@@ -178,7 +163,6 @@ Lemma timer_unmasked_states_in_slice : seq.map state_row (timer_unmasked_states 
       (0, false, true, false, false);
       (0, false, true, false, false)].
 Proof. by vm_compute. Qed.
-
 
 Corollary timer_unmasked_states_model l (es : seqtype') n :
   Trace (public_equiv _) l es model_timer_unmasked_concrete -> n < size es ->

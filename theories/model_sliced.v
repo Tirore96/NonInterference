@@ -14,44 +14,24 @@ Open Scope order_scope.
 
 Require Export NonInterference.theories.concrete_system.
 
-(* =================================================================
-   model_sliced: [model] at the sliced policy, its slice invariant, the projected
-   [model_sliced_userview], and their behaviour on the concrete system.
-   ================================================================= *)
+(* Sliced interrupt policy, its slice invariant, and concrete traces. *)
 
-Definition mask_most : [ic] := ((false,true),((false,true),(false,false))). (*mask set for everything but timer interrupt*)
+Definition mask_most : [ic] := ((false,true),((false,true),(false,false))).
 
 Definition sliced_init : [state_type] := ((initial_pid,false),(false,(0,mask_most))).
 
-(* A handler boundary: the counter is a multiple of the handler length. *)
 Definition slice_at_boundary (runtime m : nat) := dvdn runtime m.
 
-(* The timer handler's completion opens a slice and, as in [model_immediate],
-   requests a reschedule for when control next leaves the handlers.  The slice
-   is a whole number [runs] of handler runs, [runs * runtime] steps; the load is
-   one higher because this output also ticks it.  Expressing it this way rather than as an independent
-   constant is what makes "the slice ends on a handler boundary" structural
-   instead of a side condition: [slice_at_boundary] can then *compute* the
-   boundaries as the multiples of [runtime]. *)
 Definition observe_timer_output (runtime runs : nat) (o : [T_out]) (v : [state_type]) : [state_type] :=
   if tI_out o is Some Notify
   then update_re_sched (update_slice_count v (runs * runtime).+1) true else v.
 
-(* At a boundary: guarantee that the next step is a secret-handler run.  Unmask
-   the disk and NOP handlers, mask the timer, and make the NOP handler pending,
-   so the disk handler runs if it is pending and the NOP handler otherwise. *)
 Definition queue_secret_run (v : [state_type]) : [state_type] :=
   update_ir_pending (set_tI (unset_masks v)) nop_irq true.
 
-(* At the end of a slice: mask the disk and NOP handlers, unmask the timer, and
-   disable the counter. *)
 Definition close_slice (v : [state_type]) : [state_type] :=
   update_slice_count (unset_tI (set_masks v)) 0.
 
-(* Advance an open slice by one step: count down, queue a secret run at each
-   boundary, and close the slice at its last step [1].  With the counter at
-   [n.+2], [n.+1] steps of handler runs are left, and the boundary test is on
-   those. *)
 Definition tick_slice (runtime : nat) (v : [state_type]) : [state_type] :=
   match get_slice_count v with
   | 0    => v
@@ -61,43 +41,18 @@ Definition tick_slice (runtime : nat) (v : [state_type]) : [state_type] :=
       if slice_at_boundary runtime n.+1 then queue_secret_run v else v
   end.
 
-(* The two stages together, the composite the proofs reason about. *)
 Definition sliced_service (runtime runs : nat) (o : [T_out]) : [state_type] -> [state_type] := tick_slice runtime \o observe_timer_output runtime runs o.
 
-(* model_sliced p_pub p_priv p_sched =
-     model sliced_init (observe_timer_output runtime runs) (tick_slice runtime)
-       p_pub p_priv p_sched *)
 Definition model_sliced (runtime runs : nat)  (p_pub : Proc Empty Unit)
   (p_priv : Proc Bool Bool)
   (p_sched : Proc Empty Bool) : Proc T_in (T_out) :=
   model runtime sliced_init (@observe_timer_output runtime runs) (tick_slice runtime)
     p_pub p_priv p_sched.
 
-
-(* -- The slice invariant --
-
-   The sliced policy keeps the secret handlers gated by the slice: outside a
-   slice they are masked, and inside one a handler is running ([secret_gated]).
-   Every reachable state satisfies it (sliced_run_gated).  The security proof
-   uses it through [sta_NI_pred], which asks for the relational obligations only
-   on states that satisfy it.
-
-   Where [initiate_next] chooses, a slice may also be at a handler boundary, with
-   a secret handler ready ([secret_gated_at_boundary]).  This is what an
-   implementation must provide, and the NOP handler is how this policy provides
-   it: [queue_secret_run] makes it ready at every boundary.  What the security
-   argument consumes is the consequence [open_iff_ready]: when no handler
-   is running, a slice is open exactly when a secret handler is
-   ready.  Whether a slice is open is public, so two related states agree on
-   whether a secret handler runs next.
-
-   The statements quantify over arbitrary event sequences, not only those a
-   process pool can produce, so they need no reasoning about processes. *)
+(* === Slice invariant === *)
 
 Definition slice_open (v : [state_type]) : bool := get_slice_count v != 0.
 
-(* Inside a slice: [also] holds or a handler is running; outside: the disk and
-   NOP handlers are masked.  The disjunction follows the [if] in [tick_slice]. *)
 Definition gated (also : [state_type] -> bool) (v : [state_type]) : bool :=
   if slice_open v then also v || masks_set v
   else get_ir_mask v disk_irq && get_ir_mask v nop_irq.
@@ -119,8 +74,6 @@ Lemma masks_setE v : masks_set v =
   [&& get_ir_mask v timer_irq, get_ir_mask v disk_irq & get_ir_mask v nop_irq].
 Proof. by rewrite /masks_set /= andbT. Qed.
 
-(* The scheduler's choice writes only the current pid, which none of the
-   predicates reads. *)
 Lemma apply_scheduler_choice_gated (o : [T_out]) w :
   [/\ masks_set (apply_scheduler_choice o w) = masks_set w,
       secret_gated (apply_scheduler_choice o w) = secret_gated w,
@@ -138,7 +91,6 @@ Lemma observe_timer_output_count (o : [T_out]) v :
   if tI_out o is Some Notify then (runs * runtime).+1 else get_slice_count v.
 Proof. by rewrite /observe_timer_output; case: (tI_out o) => [[|]|]. Qed.
 
-(* One lemma per branch of [tick_slice]. *)
 Lemma tick_slice_close v : get_slice_count v = 1 ->
   [/\ get_slice_count (tick_slice runtime v) = 0,
       get_ir_mask (tick_slice runtime v) nop_irq = true &
@@ -164,11 +116,9 @@ Proof. rewrite /tick_slice => -> /negbTE ->. by split => // -[]. Qed.
 Lemma tick_slice_none v : get_slice_count v = 0 -> tick_slice runtime v = v.
 Proof. by rewrite /tick_slice => ->. Qed.
 
-(* Opening a slice lands on a boundary. *)
 Lemma slice_at_boundary_start : slice_at_boundary runtime (runs * runtime).
 Proof. by rewrite /slice_at_boundary dvdn_mull. Qed.
 
-(* {secret_gated} sliced_service o {secret_gated_at_boundary} *)
 Lemma sliced_service_gated (o : [T_out]) v :
   secret_gated v -> secret_gated_at_boundary (sliced_service runtime runs o v).
 Proof.
@@ -180,28 +130,27 @@ have C1 : get_slice_count v1 = if tI_out o is Some Notify then (runs * runtime).
   by rewrite observe_timer_output_count.
 rewrite /secret_gated /secret_gated_at_boundary /gated /slice_open => Hl.
 case E1: (get_slice_count v1) => [|[|n]].
-- (* no slice before, none after *)
+-
   rewrite (tick_slice_none E1) E1 !M1 /=.
   move: C1 Hl; rewrite E1.
   by case: (tI_out o) => [[|]|] // <-.
-- (* closing: disk and NOP masked, no slice *)
+-
   by case: (tick_slice_close E1) => -> -> ->.
 - case HC: (slice_at_boundary runtime n.+1).
-  + (* a boundary: queue_secret_run has made the NOP handler ready *)
+  +
     case: (tick_slice_boundary E1 HC) => -> Bd _ _ Bp.
     by rewrite /secret_ready /ir_ready Bd Bp orbT.
-  + (* a plain tick inside a slice that was already open: masks unchanged *)
+  +
     case: (tick_slice_dec E1 (negbT HC)) => -> Tm Tp.
     rewrite masks_setE !Tm !M1 /= orbC /=.
     move: C1 Hl; rewrite E1.
     case: (tI_out o) => [[|]|].
-    * (* a slice just opened lands on a boundary *)
+    *
       by case=> Hs; move: HC; rewrite Hs slice_at_boundary_start.
     * by move<-; rewrite /= masks_setE => ->.
     * by move<-; rewrite /= masks_setE => ->.
 Qed.
 
-(* At the choice point the gating gives the fact the security proof uses. *)
 Lemma secret_gated_at_boundary_ready w :
   secret_gated_at_boundary w -> open_iff_ready w.
 Proof.
@@ -211,7 +160,6 @@ case: (slice_open w) => H Ms; apply: esym.
 - by case/andP: H => -> ->; rewrite !andbF.
 Qed.
 
-(* {secret_gated_at_boundary} initiate_next o {secret_gated} *)
 Lemma initiate_next_gated (o : [T_out]) w :
   secret_gated_at_boundary w -> secret_gated (initiate_next o w).
 Proof.
@@ -234,15 +182,12 @@ case Ms: (masks_set w).
     by case: (is_handler_pid _); first case: (get_re_sched _).
 Qed.
 
-(* {secret_gated} set_pending i {secret_gated}: an input writes only a pending
-   bit, which [secret_gated] does not read. *)
 Lemma set_pending_gated i v : secret_gated v -> secret_gated (set_pending i v).
 Proof. by move: v => [[cur prev] [rs [c [[dp dm] [[kp km] [tp tm]]]]]]; case: i => [[]|]. Qed.
 
 Lemma sliced_init_gated : secret_gated sliced_init.
 Proof. by []. Qed.
 
-(* Both updates preserve [secret_gated]. *)
 Lemma input_update_gated (e : [T_event]) v :
   secret_gated v -> secret_gated (input_update e v).
 Proof. by case: e => [[i|o]|] Hv //; apply: set_pending_gated. Qed.
@@ -252,7 +197,6 @@ Lemma output_update_gated (o : [T_out]) v :
   secret_gated (output_update (@observe_timer_output runtime runs) (tick_slice runtime) o v).
 Proof. by move=> Hv; apply: initiate_next_gated; apply: sliced_service_gated. Qed.
 
-(* Every step preserves [secret_gated]. *)
 Lemma state_step_gated (e : [T_event]) v :
   secret_gated v ->
   secret_gated (state_step (@observe_timer_output runtime runs) (tick_slice runtime) e v).
@@ -261,7 +205,6 @@ case: e => [[i|o]|] Hv; [exact: input_update_gated | exact: output_update_gated 
   exact: input_update_gated].
 Qed.
 
-(* The state after any sequence of events, starting from [sliced_init]. *)
 Definition sliced_run (es : seq [T_event]) :=
   foldl (fun v e => state_step (@observe_timer_output runtime runs) (tick_slice runtime) e v)
         sliced_init es.
@@ -274,25 +217,18 @@ Qed.
 
 End SlicedInvariant.
 
-
-(* === 9. model_sliced_userview === *)
+(* === Concrete instance and traces === *)
 
 Definition model_sliced_userview (runtime runs : nat)  (p_pub : Proc Empty Unit)
   (p_priv : Proc Bool Bool)
   (p_sched : Proc Empty Bool) : Proc T_in (T_out_userview) :=
   userview (model_sliced runtime runs p_pub p_priv p_sched).
 
-
-(* The concrete slice: two handler runs. *)
 Definition slice_runs := 2.
 Definition model_sliced_concrete := model_sliced handler_runtime slice_runs p_pub_concrete p_priv_concrete scheduler.
 Definition model_sliced_userview_concrete :=
   model_sliced_userview handler_runtime slice_runs p_pub_concrete p_priv_concrete scheduler.
 
-(* Sanity, at this instance: the computed test agrees with the enumeration
-   [2 | 4] it replaced, on every counter value [tick_slice] tests (the counter
-   starts at [slice_runs * handler_runtime], and the test sees [Some n.+1]
-   before each decrement). *)
 Lemma slice_at_boundary_reachable n :
   n.+1 <= slice_runs * handler_runtime ->
   slice_at_boundary handler_runtime n.+1 = ((n.+1 == 2) || (n.+1 == 4)).
@@ -306,7 +242,6 @@ Proof. rewrite /model_sliced_concrete /model_sliced. rewr;simpl;rewr;simpl;rewr;
 
 Lemma trace_sliced_with_dI' l : Trace (public_equiv _) l sliced_with_dI' model_sliced_concrete.
 Proof. rewrite /model_sliced_concrete /model_sliced. rewr;simpl;rewr;simpl;rewr;simpl;rewr. do 13 trace_step. trace_last. Qed.
-
 
 Definition sliced_states :=
   run_states sliced_init (@observe_timer_output handler_runtime slice_runs)
@@ -345,7 +280,6 @@ Lemma sliced_states_with_dI : seq.map state_row (sliced_states sliced_with_dI') 
       (0, false, true, false, false)].
 Proof. by vm_compute. Qed.
 
-
 Corollary sliced_states_model l (es : seqtype') n :
   Trace (public_equiv _) l es model_sliced_concrete -> n < size es ->
   exists q', Steps (take n.+1 es) model_sliced_concrete
@@ -353,9 +287,6 @@ Corollary sliced_states_model l (es : seqtype') n :
             (tick_slice handler_runtime)
             (nth sliced_init (sliced_states es) n) q').
 Proof. exact: run_states_model. Qed.
-
-
-(* -- model_sliced_userview traces -- *)
 
 Definition good_no_dI : seqtype := [::out_get;out_get;out_get;tI;out_get;w_None;w_None;w_None;w_None;w_None;w_None;w_None;out_nop].
 Definition good_with_dI : seqtype := [::out_get;dI;out_get;out_get;tI;out_get;w_None;w_None;w_None;w_None;w_None;w_None;w_None;out_syscall].

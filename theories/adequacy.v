@@ -15,17 +15,10 @@ Open Scope order_scope.
 Require Export NonInterference.theories.definitions.
 Require Import NonInterference.theories.model_immediate NonInterference.theories.model_sliced NonInterference.theories.noninterference.
 
-(* The paper's presentations, and the results that say departing from them costs
-   nothing: L-equivalences (section 1), streams (section 2), and the paper's
-   own coinductive definition of non-interference (section 3).  Section 4
-   states the main results in the paper's own terms.  Paper: the appendix. *)
+(* Equivalence with the paper's L-equivalences, stream traces, and coinductive NI. *)
 
-(* ----------------------------------------------------------------------- *)
-(** * 1. L-equivalences                                                     *)
+(** * 1. L-equivalences *)
 
-(* Rafnsson et al. (Definition 2) adjoin a distinguished value [*] to the value
-   set [V], take an equivalence on [V + {*}] at each level, and call a value
-   unobservable at [l] when it is [l]-equivalent to [*].  Here [None] is [*]. *)
 Record lEquiv (A : Set) :=
   LEquiv {
       lrel : level -> option A -> option A -> Prop;
@@ -34,14 +27,11 @@ Record lEquiv (A : Set) :=
                                 forall x y, lrel l1 x y -> lrel l0 x y
     }.
 
-(* The two notions an L-equivalence gives rise to: indistinguishability of two
-   values, and unobservability of one. *)
 Definition lobs (A : Set) (R : lEquiv A) (l : level) (a b : A) :=
   lrel R l (Some a) (Some b).
 Definition lunobs (A : Set) (R : lEquiv A) (l : level) (a : A) :=
   lrel R l (Some a) None.
 
-(* The [cEquiv] laws, as plain lemmas at any value set. *)
 Lemma rel_mono : forall (A : Set) (C : cEquiv A) l0 l1, order l0 l1 ->
                  forall a0 a1, rel C l1 a0 a1 -> rel C l0 a0 a1.
 Proof. intros A C. destruct C. simpl. eauto. Qed.
@@ -62,8 +52,6 @@ Lemma dis_rel_r : forall (A : Set) (C : cEquiv A) l a b,
     dis C l a -> rel C l b a -> dis C l b.
 Proof. intros. eapply dis_rel_l; eauto. Qed.
 
-(** ** Every L-equivalence is a characterised equivalence *)
-
 Definition cEquiv_of_lEquiv (A : Set) (R : lEquiv A) : cEquiv A.
   refine (@CEquiv _ (lunobs R) (lobs R) _ _ _ _).
   - intros l. destruct (lrel_equiv R l) as [Hr Hs Ht]. constructor.
@@ -77,10 +65,6 @@ Definition cEquiv_of_lEquiv (A : Set) (R : lEquiv A) : cEquiv A.
     + intros H1. apply (Ht _ (Some a0) _); eauto.
 Defined.
 
-(** ** Every characterised equivalence is an L-equivalence *)
-
-(* [None] is related to exactly the distinguished values, so it is a member of
-   the distinguished class and of no other. *)
 Definition lrel_of_cEquiv (A : Set) (C : cEquiv A) (l : level) (x y : option A) :=
   match x, y with
   | Some a, Some b => rel C l a b
@@ -97,8 +81,6 @@ Lemma lrel_of_cEquiv_sym : forall (A : Set) (C : cEquiv A) l x y,
     lrel_of_cEquiv C l x y -> lrel_of_cEquiv C l y x.
 Proof. intros A C l [a|] [b|]; simpl; auto using rel_sym. Qed.
 
-(* The characterisation law is what makes transitivity through [None] hold: two
-   distinguished values are related. *)
 Lemma lrel_of_cEquiv_trans : forall (A : Set) (C : cEquiv A) l x y z,
     lrel_of_cEquiv C l x y -> lrel_of_cEquiv C l y z -> lrel_of_cEquiv C l x z.
 Proof.
@@ -119,9 +101,6 @@ Definition lEquiv_of_cEquiv (A : Set) (C : cEquiv A) : lEquiv A.
       eauto using rel_mono, dis_mono.
 Defined.
 
-(** ** The two presentations say the same thing *)
-
-(* Reading an L-equivalence as a characterised equivalence keeps both notions. *)
 Lemma cEquiv_of_lEquiv_rel : forall (A : Set) (R : lEquiv A) l a b,
     rel (cEquiv_of_lEquiv R) l a b <-> lobs R l a b.
 Proof. reflexivity. Qed.
@@ -130,7 +109,6 @@ Lemma cEquiv_of_lEquiv_dis : forall (A : Set) (R : lEquiv A) l a,
     dis (cEquiv_of_lEquiv R) l a <-> lunobs R l a.
 Proof. reflexivity. Qed.
 
-(* And so does reading a characterised equivalence as an L-equivalence. *)
 Lemma lEquiv_of_cEquiv_obs : forall (A : Set) (C : cEquiv A) l a b,
     lobs (lEquiv_of_cEquiv C) l a b <-> rel C l a b.
 Proof. reflexivity. Qed.
@@ -139,7 +117,6 @@ Lemma lEquiv_of_cEquiv_unobs : forall (A : Set) (C : cEquiv A) l a,
     lunobs (lEquiv_of_cEquiv C) l a <-> dis C l a.
 Proof. reflexivity. Qed.
 
-(* The two translations are inverse to each other. *)
 Theorem lEquiv_of_cEquivK : forall (A : Set) (R : lEquiv A) l x y,
     lrel (lEquiv_of_cEquiv (cEquiv_of_lEquiv R)) l x y <-> lrel R l x y.
 Proof.
@@ -156,8 +133,6 @@ Theorem cEquiv_of_lEquivK : forall (A : Set) (C : cEquiv A) l,
     (forall a, dis (cEquiv_of_lEquiv (lEquiv_of_cEquiv C)) l a <-> dis C l a).
 Proof. intros. split; reflexivity. Qed.
 
-(* [Trace] and [NI] read the two fields and nothing else, so equivalences that
-   agree on them accept the same processes. *)
 Lemma Trace_ext : forall (I O : Ty) (ORel ORel' : cEquiv [O]) l t (p : Proc I O),
     (forall o o', rel ORel l o o' -> rel ORel' l o o') ->
     Trace ORel l t p -> Trace ORel' l t p.
@@ -183,16 +158,12 @@ Proof.
     eapply Trace_ext. intros. apply Ho. eauto. eauto.
 Qed.
 
-(* Both notions survive the round trip unchanged, so non-interference stated over
-   L-equivalences and non-interference stated over characterised equivalences hold
-   of exactly the same processes. *)
 Theorem NI_lEquiv : forall (I O : Ty) (CI : cEquiv [I]) (CO : cEquiv [O]) p,
     NI CI CO p <->
     NI (cEquiv_of_lEquiv (lEquiv_of_cEquiv CI)) (cEquiv_of_lEquiv (lEquiv_of_cEquiv CO)) p.
 Proof. intros. split; apply NI_ext; intros; reflexivity. Qed.
 
-(* ----------------------------------------------------------------------- *)
-(** * 2. Streams                                                            *)
+(** * 2. Streams *)
 
 CoInductive stream (A : Set) : Set := scons : A -> stream A -> stream A.
 Arguments scons {A} a s.
@@ -223,8 +194,6 @@ Fixpoint sinsert (A : Set) (n : nat) (a : A) (s : stream A) : stream A :=
   | n'.+1 => scons (shd s) (sinsert n' a (stl s))
   end.
 
-(* The stream reading of [Trace]: [p] performs the whole stream, with each output
-   only required to be indistinguishable from the one recorded. *)
 Variant STraceF (I O : Ty) (ORel : cEquiv [O]) (l : level)
         (R : stream ([I] + [O]) -> Proc I O -> Prop) :
   stream ([I] + [O]) -> Proc I O -> Prop :=
@@ -247,16 +216,6 @@ Definition SNI_l (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (l : level) 
 
 Definition SNI (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O) :=
   forall l, SNI_l IRel ORel l p.
-
-(** ** Reduction is a total function *)
-
-(* Both reduction relations are deterministic and defined everywhere ([stepI],
-   [stepO], [reduceI_step] and [reduceO_step] in definitions.v), so a process is a
-   machine that can always take one more step.  This is what lets a finite trace
-   be extended to a stream. *)
-
-
-(** ** Finite traces are the prefixes of stream traces *)
 
 Lemma STrace_sprefix : forall (I O : Ty) (ORel : cEquiv [O]) l s (p : Proc I O),
     STrace ORel l s p -> forall n, Trace ORel l (sprefix n s) p.
@@ -315,16 +274,12 @@ Proof.
   destruct t as [|b t]; try done. simpl. rewrite IHn //.
 Qed.
 
-(* Past the end of the list there is nothing to insert into. *)
 Lemma insert_oversize : forall (A : Set) n (a : A) t, size t < n -> insert n a t = t.
 Proof.
   induction n; intros a t H; try done.
   destruct t as [|b t]. reflexivity. simpl. rewrite IHn //.
 Qed.
 
-(** ** Every finite trace extends to a stream trace *)
-
-(* The process keeps running on its own outputs. *)
 CoFixpoint follow (I O : Ty) (p : Proc I O) : stream ([I] + [O]) :=
   scons (inr (stepO p).1) (follow (stepO p).2).
 
@@ -358,27 +313,21 @@ Corollary Trace_stream : forall (I O : Ty) (ORel : cEquiv [O]) l t (p : Proc I O
     Trace ORel l t p -> exists r, STrace ORel l (sapp t r) p.
 Proof. intros. exists (follow (runT t p)). apply Trace_STrace. auto. Qed.
 
-(** ** The list and stream definitions accept the same processes *)
-
-(* A stream trace is what all its prefixes say it is. *)
 Lemma SNI_of_NI : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O),
     NI IRel ORel p -> SNI IRel ORel p.
 Proof.
   intros I O IRel ORel p H l. destruct (H l) as [Hsub [Hins Hdel]].
   split; [|split].
-  (* substitution *)
   intros s i i' n Hr Hs. apply sprefix_STrace. intros k.
   case: (leqP k n) => Hk.
   rewrite sprefix_sinsert_le //. move: (STrace_sprefix Hs k).
   rewrite sprefix_sinsert_le //.
   rewrite sprefix_sinsert_gt //. apply Hsub with (i:=i) => //.
   move: (STrace_sprefix Hs k). rewrite sprefix_sinsert_gt //.
-  (* insertion *)
   intros s i n Hd Hs. apply sprefix_STrace. intros k.
   case: (leqP k n) => Hk.
   rewrite sprefix_sinsert_le //. apply (STrace_sprefix Hs).
   rewrite sprefix_sinsert_gt //. apply Hins => //. apply (STrace_sprefix Hs).
-  (* deletion: one more label of the stream than the prefix asked for *)
   intros s i n Hd Hs. apply sprefix_STrace. intros k.
   case: (leqP k n) => Hk.
   move: (STrace_sprefix Hs k). rewrite sprefix_sinsert_le //.
@@ -387,8 +336,6 @@ Proof.
   by apply: (leq_trans Hk (leqnSn k)).
 Qed.
 
-(* A finite trace is a prefix of a stream trace, because the process can always
-   take one more step. *)
 Lemma NI_of_SNI : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O),
     SNI IRel ORel p -> NI IRel ORel p.
 Proof.
@@ -413,17 +360,12 @@ Proof.
     + rewrite insert_oversize // in Ht.
 Qed.
 
-(* Reading traces as finite lists and reading them as streams give the same
-   non-interference property. *)
 Theorem NI_SNI : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O),
     NI IRel ORel p <-> SNI IRel ORel p.
 Proof. intros. split. apply SNI_of_NI. apply NI_of_SNI. Qed.
 
-(* ----------------------------------------------------------------------- *)
-(** * 3. The paper's non-interference                                       *)
+(** * 3. The paper's non-interference *)
 
-(* Definition 4 quantifies over the streams a process performs, which is
-   [STraceF] without the [rel] on outputs. *)
 Variant PerformsF (I O : Ty) (R : stream ([I] + [O]) -> Proc I O -> Prop) :
   stream ([I] + [O]) -> Proc I O -> Prop :=
 | PF1 p i p' s : reduceI p i p' -> R s p' -> PerformsF R (scons (inl i) s) p
@@ -436,7 +378,6 @@ Hint Resolve monotone_PerformsF : paco.
 Definition Performs (I O : Ty) (s : stream ([I] + [O])) (p : Proc I O) :=
   paco2 (@PerformsF I O) bot2 s p.
 
-(* Definition 3, clause for clause. *)
 Definition Clause1 (I O : Ty) (IRel : cEquiv [I]) (l : level)
   (R : stream ([I] + [O]) -> Proc I O -> Prop) s (p : Proc I O) : Prop :=
   forall i s', s = scons (inl i) s' -> dis IRel l i -> R s' p.
@@ -478,11 +419,8 @@ Hint Resolve monotone_SimulationF : paco.
 Definition simulation (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (l : level)
   s (p : Proc I O) := paco2 (@SimulationF I O IRel ORel l) bot2 s p.
 
-(* Definition 4. *)
 Definition PNI (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O) :=
   forall l s, Performs s p -> simulation IRel ORel l s p.
-
-(** ** Performing a stream, exactly and up to indistinguishability *)
 
 Lemma Performs_STrace : forall (I O : Ty) (ORel : cEquiv [O]) l s (p : Proc I O),
     Performs s p -> STrace ORel l s p.
@@ -506,8 +444,6 @@ Proof.
     pclearbot. auto.
 Qed.
 
-(* The exact run of [p] along the labels of [s]: the inputs of [s] are kept and
-   its outputs are replaced by the ones [p] actually emits. *)
 CoFixpoint runS (I O : Ty) (p : Proc I O) (s : stream ([I] + [O])) : stream ([I] + [O]) :=
   match shd s with
   | inl i => scons (inl i) (runS (stepI p i) (stl s))
@@ -522,7 +458,6 @@ Proof.
   - apply PF2 with (p':=(stepO p).2). apply reduceO_step. right. apply CIH.
 Qed.
 
-(* Two streams with the same inputs and indistinguishable outputs. *)
 Variant SRelF (I O : Ty) (ORel : cEquiv [O]) (l : level)
         (R : stream ([I] + [O]) -> stream ([I] + [O]) -> Prop) :
   stream ([I] + [O]) -> stream ([I] + [O]) -> Prop :=
@@ -586,8 +521,6 @@ Proof.
     right. apply CIH with (s0:=sa). pclearbot. auto. pclearbot. auto.
 Qed.
 
-(** ** From the positional clauses to the simulation *)
-
 Lemma sapp_cat : forall (A : Set) (t t' : seq A) (s : stream A),
     sapp (t ++ t') s = sapp t (sapp t' s).
 Proof. induction t; intros; simpl; auto. rewrite IHt //. Qed.
@@ -621,9 +554,6 @@ Proof.
   rewrite -Heq. simpl. split. auto. pclearbot. auto.
 Qed.
 
-(* The positional clauses give the simulation.  The pair carried along the
-   coinduction is a run [t] of [p] and the stream left to perform: closure at
-   position [n] in [p] is closure at the head of the residual after [n] steps. *)
 Lemma SNI_simulation : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) l (p : Proc I O),
     SNI_l IRel ORel l p ->
     forall t s, STrace ORel l (sapp t s) p -> simulation IRel ORel l s (runT t p).
@@ -658,10 +588,6 @@ Proof.
   apply Performs_STrace. auto.
 Qed.
 
-(** ** From the simulation to the positional clauses *)
-
-(* [p] simulates every stream it performs, so it simulates every stream it
-   performs up to indistinguishability. *)
 Lemma STrace_simulation : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O) l s,
     PNI IRel ORel p -> STrace ORel l s p -> simulation IRel ORel l s p.
 Proof.
@@ -670,8 +596,6 @@ Proof.
   apply H. apply runS_Performs.
 Qed.
 
-(* Position [n] reduces to the head by peeling [n] labels: at each one the
-   simulation hands back a step and a residual simulation. *)
 Lemma simulation_sub_n : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) l n s (p : Proc I O) i i',
     rel IRel l i i' -> simulation IRel ORel l (sinsert n (inl i) s) p ->
     STrace ORel l (sinsert n (inl i') s) p.
@@ -740,7 +664,6 @@ Proof.
     apply STrace_simulation => //.
 Qed.
 
-(* Definition 4 and the definition used here hold of the same processes. *)
 Theorem NI_paper : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O),
     PNI IRel ORel p <-> NI IRel ORel p.
 Proof.
@@ -749,11 +672,8 @@ Proof.
   - apply PNI_of_SNI. apply SNI_of_NI. auto.
 Qed.
 
-(* ----------------------------------------------------------------------- *)
-(** * 4. The main results in the paper's terms                              *)
+(** * 4. The main results in the paper's terms *)
 
-(* The two model results, with non-interference read as Definition 4 of
-   Rafnsson et al. *)
 Corollary model_sliced_NI_paper :
   forall (runtime runs : nat) (p_pub : Proc Empty Unit)
          (p_priv : Proc Bool Bool) (p_sched : Proc Empty Bool),

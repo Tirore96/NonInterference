@@ -27,7 +27,6 @@ Proof.
   econ. econ. match_dd.  done.
   match_dd. eauto.
 
-
   ssa. elim: t n H0. ssa. de n. econ. econ. done.
   ssa. inv H1. match_dd. de n. econ. econ. done.
   econ. econ. eauto.
@@ -43,10 +42,9 @@ Proof.
       * match_dd. econ. econ. apply H2. eapply IH. apply H4.
 Qed.
 
-
 Inductive MapTrace (I I' O O' : Ty) (f : [I] -> [I']) (g : [O] -> [O']) (ORel : cEquiv [O']) (l : level) : seq ([I] + [O']) -> seq ([I'] + [O]) -> Prop  :=
 | MT0 : MapTrace f g ORel l nil nil
-| MT1 i t t' : (*reduceI p (f i) p' -> *) MapTrace f g ORel l t t' -> MapTrace f g ORel l ((inl i)::t) ((inl (f i))::t')
+| MT1 i t t' :  MapTrace f g ORel l t t' -> MapTrace f g ORel l ((inl i)::t) ((inl (f i))::t')
 | MT2 o o' t t' : rel ORel l (g o) o' -> MapTrace f g ORel l t t' -> MapTrace f g ORel l ((inr o')::t) ((inr o)::t').
 
 Lemma map_trace : forall (I I' O O' : Ty) (p : Proc I' O) (ORel : cEquiv [O']) (f : [I] -> [I']) (g : [O] -> [O']) l t,
@@ -125,7 +123,6 @@ Proof.
   intros. apply map_trace_insert3. eapply map_trace_insert2. eauto.
 Qed.
 
-
 Lemma map_NI : forall (I I' O O' : Ty) (p : Proc I' O) (f : [I] -> [I']) (g : [O] -> [O']) (IRel : cEquiv [I]) (IRel' : cEquiv [I']) (ORel : cEquiv [O]) (ORel' : cEquiv [O']),
     f_NI IRel IRel' f -> f_PU IRel IRel' f -> f_NI ORel ORel' g ->
     NI IRel' ORel p ->     
@@ -160,7 +157,6 @@ Proof.
   ssa. inv H5. econ. econ. eauto. eauto. eauto.
   ssa. inv H6. econ. econ. eauto. eauto. eauto. eauto.
 
-
   intros t i n Hd HT.
   apply map_trace in HT. move: HT => [t'] Hb.
   move: (Hb ORel) => [Htp Hmt].
@@ -176,25 +172,7 @@ Proof.
   - ssa. inv Htp. econ. econ. eauto. eauto. eauto. eauto.
 Qed.
 
-
-(*The rest of this file is generated with claude*)
-
-
-(* ============================================================== *)
-(* NEW APPROACH: one state-threaded list, two projections.        *)
-(*                                                                *)
-(* An element of the threaded list carries the state on whichever *)
-(* side needs it:                                                 *)
-(*   inl (w,i) : an input step  -- w is the post-input state      *)
-(*               (= f i v), i the input.                          *)
-(*   inr (w,o) : an output step -- w is the post-output state     *)
-(*               (= g o v), o the (observed) output.              *)
-(*                                                                *)
-(*   projI drops the state from INPUTS  -> the sta-trace          *)
-(*         (over [I] + [Times V O]).                              *)
-(*   projO drops the state from OUTPUTS -> the p-trace            *)
-(*         (over [Times V I] + [O]).                              *)
-(* ============================================================== *)
+(* === State-threading and sta_NI === *)
 
 Definition projI (V I O : Ty) (x : [Times V I] + [Times V O]) : [I] + [Times V O] :=
   match x with
@@ -208,7 +186,6 @@ Definition projO (V I O : Ty) (x : [Times V I] + [Times V O]) : [Times V I] + [O
   | inr vo => inr (snd vo)
   end.
 
-(* list-level projections (avoid the name clash with the Proc constructor map) *)
 Fixpoint projIl (V I O : Ty) (t : seq ([Times V I] + [Times V O])) : seq ([I] + [Times V O]) :=
   match t with
   | nil => nil
@@ -221,8 +198,6 @@ Fixpoint projOl (V I O : Ty) (t : seq ([Times V I] + [Times V O])) : seq ([Times
   | x :: t' => projO x :: projOl t'
   end.
 
-(* Forward: any trace of (sta f g v p) is the projIl-image of a threaded      *)
-(* list whose projOl-image is a trace of p.                                   *)
 Lemma sta_proj : forall (I O V : Ty) (p : Proc (Times V I) O) (VRel : cEquiv [V]) (ORel : cEquiv [O]) (f : [I] -> [V] -> [V]) (g : [O] -> [V] -> [V]) l v ts,
     Trace (eqpair VRel ORel) l ts (sta f g v p) ->
     exists t, ts = projIl t /\ Trace ORel l (projOl t) p.
@@ -240,15 +215,11 @@ Proof.
       * simpl. econ. eauto. 2: apply Hpo. move: H2 => /rel_eqpair [_ HO]. apply HO.
 Qed.
 
-(* Specialisation to the NI call-site: the composite trace insert n (inl i) t  *)
-(* is EXACTLY projIl T, and projOl T is a trace of p, for one shared list T.    *)
 Lemma sta_proj_insert : forall (I O V : Ty) (p : Proc (Times V I) O) (VRel : cEquiv [V]) (ORel : cEquiv [O]) (f : [I] -> [V] -> [V]) (g : [O] -> [V] -> [V]) l v n i t,
     Trace (eqpair VRel ORel) l (insert n (inl i) t) (sta f g v p) ->
     exists T, insert n (inl i) t = projIl T /\ Trace ORel l (projOl T) p.
 Proof. intros. eapply sta_proj. apply H. Qed.
 
-(* A list is "threaded" from v when each stored state is the f/g-update of    *)
-(* the previous one, using the recorded input/output in that element.         *)
 Fixpoint threaded (V I O : Ty) (f : [I]->[V]->[V]) (g : [O]->[V]->[V]) (v : [V]) (t : seq ([Times V I] + [Times V O])) : Prop :=
   match t with
   | nil => True
@@ -256,25 +227,6 @@ Fixpoint threaded (V I O : Ty) (f : [I]->[V]->[V]) (g : [O]->[V]->[V]) (v : [V])
   | inr wo :: t' => fst wo = g (snd wo) v /\ threaded f g (g (snd wo) v) t'
   end.
 
-(* Converse direction.  The INPUT case goes through (reduceI is exact-enough).  *)
-(* The OUTPUT case does NOT: rebuilding the sta-step uses p's ACTUAL output o', *)
-(* so the continuation is (sta f g (g o' v) p'), but `threaded` only provides   *)
-(* the suffix threaded from (g w2 v) where w2 is the RECORDED output, and       *)
-(* o' <> w2 (only rel ORel o' w2, since Trace records outputs up to rel).  The  *)
-(* concrete stuck goal:                                                         *)
-(*   H2  : rel ORel l o' w2                                                     *)
-(*   Hth : threaded f g (g w2 v) t                                             *)
-(*   |-  Trace (eqpair VRel ORel) l (projIl t) (sta f g (g o' v) p')           *)
-(* This is the SAME obstacle as before (NI not closed under reduceO): the       *)
-(* forward projection yields a *loose* list, the converse needs an *exactly*    *)
-(* threaded one, and bridging them needs NI of a reduceO-reduct.                *)
-
-
-(* ---- NI is closed under reduction (both reduceI and reduceO). ----          *)
-(* CORRECTION: reduceO IS deterministic (the earlier "non-determinism" was an   *)
-(* artifact of stating determinism with the output fixed; the full statement    *)
-(* below holds, and the map case closes because the subprocess has a unique     *)
-(* output).  Hence NI_reduceO holds, which is exactly what the rebuild needs.   *)
 Lemma reduceI_det : forall I O (p : Proc I O) i p1, reduceI p i p1 -> forall p2, reduceI p i p2 -> p1 = p2.
 Proof. by move=> I O p i p1 /reduceI_fun -> p2 /reduceI_fun ->. Qed.
 
@@ -322,7 +274,6 @@ Proof.
     simpl in HTp. inv HTp. eapply reduceO_det in Hred. 2: apply H1. destruct Hred. subst. assumption.
 Qed.
 
-(* Structural helpers for the NI proof; both straightforward inductions. *)
 Lemma projIl_insert_inv : forall (V I O : Ty) (v : [V]) (T : seq ([Times V I] + [Times V O])) n i t,
     projIl T = insert n (inl i) t -> exists w T'', T = insert n (inl (w, i)) T'' /\ projIl T'' = t.
 Proof.
@@ -363,9 +314,6 @@ Proof.
   by rewrite IH.
 Qed.
 
-(* ---- The converse machinery (uses NI_reduceI / NI_reduceO). ----            *)
-(* lthread v L : the stored states in L are rel-related to the f/g state-thread *)
-(* from v (a "loose" threading, which is all a real observed trace gives).      *)
 Fixpoint lthread (V I O : Ty) (VRel : cEquiv [V]) (f : [I]->[V]->[V]) (g : [O]->[V]->[V]) (l : level) (v : [V]) (L : seq ([Times V I] + [Times V O])) : Prop :=
   match L with
   | nil => True
@@ -385,9 +333,6 @@ Proof.
   - eapply IH. apply Hf. apply Hg. 2: apply Hl. eapply Hg. apply rel_refl. apply Hvv'.
 Qed.
 
-(* The converse: a p-trace (projOl L) lifts to an sta-trace (projIl L).  At an  *)
-(* input it re-aligns p's state-component via p's clause 1 + NI_reduceI; at an  *)
-(* output it observes p's actual output and continues via NI_reduceO.           *)
 Lemma sta_conv : forall (I O V : Ty) (VRel : cEquiv [V]) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I]->[V]->[V]) (g : [O]->[V]->[V]) l L (p : Proc (Times V I) O) v,
     fv_NI ORel VRel VRel g -> fv_NI IRel VRel VRel f ->
     NI (eqpair_R VRel IRel) ORel p ->
@@ -410,7 +355,6 @@ Proof.
       eapply lthread_stable. apply Hf. apply Hg. 2: apply Hl. eapply Hg. apply rel_sym. apply H2. apply rel_refl.
 Qed.
 
-(* Forward decomposition with the lthread invariant. *)
 Lemma sta_proj_lthread : forall (I O V : Ty) (p : Proc (Times V I) O) (VRel : cEquiv [V]) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I] -> [V] -> [V]) (g : [O] -> [V] -> [V]) l v ts,
     fv_NI IRel VRel VRel f -> fv_NI ORel VRel VRel g ->
     Trace (eqpair VRel ORel) l ts (sta f g v p) ->
@@ -435,7 +379,6 @@ Proof.
         eapply lthread_stable. apply Hf. apply Hg. 2: apply Hlt. eapply Hg. apply HO. apply rel_refl.
 Qed.
 
-(* Swapping the i-component of one input preserves lthread. *)
 Lemma lthread_swap : forall (V I O : Ty) (VRel : cEquiv [V]) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I]->[V]->[V]) (g : [O]->[V]->[V]) l T'' n w i i' v,
     fv_NI IRel VRel VRel f -> fv_NI ORel VRel VRel g -> rel IRel l i i' ->
     lthread VRel f g l v (insert n (inl (w, i)) T'') ->
@@ -493,14 +436,13 @@ Proof.
       * split; [apply Hw0 | eapply IH; eauto].
 Qed.
 
-(* sta_NI: proved via the projection + converse approach. *)
 Lemma sta_NI : forall (I O V : Ty) (p : Proc (Times V I) O) f g v (IRel : cEquiv [I]) (VRel : cEquiv [V]) (ORel : cEquiv [O]),
     fv_NI ORel VRel VRel g -> fv_NI IRel VRel VRel f -> f_EP IRel VRel f ->
     NI (eqpair_R VRel IRel) ORel p ->
     NI IRel (eqpair VRel ORel) (sta f g v p).
 Proof.
   intros I O V p f g v IRel VRel ORel Hg Hf Hep Hp. rewrite /NI /NI_l. intros l. ssa.
-  - (* clause 1 (rel) -- PROVED *)
+  -
     intros t i i' n Hii HT.
     eapply sta_proj_lthread in HT. 2: apply Hf. 2: apply Hg.
     move: HT => [T] [Heq] [Htp] Hlt.
@@ -515,7 +457,7 @@ Proof.
     have Hfin : Trace (eqpair VRel ORel) l (projIl (insert n (inl (w, i')) T'')) (sta f g v p).
     { eapply sta_conv. apply Hg. apply Hf. apply Hp. rewrite projOl_insert. simpl. apply Htp. apply Hl'. }
     rewrite projIl_insert in Hfin. simpl in Hfin. apply Hfin.
-  - (* clause 2 (insert disclosed) -- PROVED *)
+  -
     intros t i n Hdi HT.
     eapply sta_proj_lthread in HT. 2: apply Hf. 2: apply Hg.
     move: HT => [T] [Heq [Htp Hlt]]. subst t.
@@ -526,7 +468,7 @@ Proof.
     rewrite projOl_insert. simpl.
     move: (Hp l) => [_ [Hins _]]. eapply Hins. 2: apply Htp.
     simpl. apply Hdi.
-  - (* clause 3 (remove) -- PROVED *)
+  -
     intros t i n Hdi HT.
     eapply sta_proj_lthread in HT. 2: apply Hf. 2: apply Hg.
     move: HT => [T] [Heq [Htp Hlt]].
@@ -725,7 +667,6 @@ Proof.
       * eapply IH; exact H4.
 Qed.
 
-
 Unset Implicit Arguments.
 
 Lemma Proc_has_input : forall I O (p : Proc I O) i_in, exists p', reduceI p i_in p'.
@@ -774,9 +715,6 @@ Proof.
     exists o_val, (maybe p'). apply reduce_maybeO; auto.
 Qed.
 
-(* When every two outputs are related at [l], a process admits every trace
-   there: it can always take an input, and whatever it emits is related to the
-   output the trace asks for. *)
 Lemma Trace_all_rel : forall (I O : Ty) (ORel : cEquiv [O]) l,
   (forall o o', rel ORel l o o') -> forall t (p : Proc I O), Trace ORel l t p.
 Proof.
@@ -786,8 +724,6 @@ Proof.
   - case: (Proc_has_output I O p) => o' [p' Hred]. exact: TR2 Hred (Hall o' o) (IH p').
 Qed.
 
-(* So such a level sees nothing of any process, and every process is
-   non-interfering there. *)
 Lemma all_rel_NI_l : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (p : Proc I O) l,
   (forall o o', rel ORel l o o') -> NI_l IRel ORel l p.
 Proof.
@@ -795,22 +731,18 @@ Proof.
   split; [| split]; intros; exact: Trace_all_rel.
 Qed.
 
-(* Every output unobservable at [l] relates every two outputs there. *)
 Lemma all_dis_rel : forall (O : Ty) (ORel : cEquiv [O]) l,
   (forall o, dis ORel l o) -> forall o o', rel ORel l o o'.
 Proof. move=> O ORel l Hd o o'. exact: (proj1 (cEquiv_rule3 (Hd o) o')). Qed.
 
 Set Implicit Arguments.
 
-(* At every level the observer is either aware of the gate or relates every
-   output of the switch, so it learns nothing from it. *)
 Theorem swi_NI : forall (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (BRel : cEquiv [Bool]) p b,
 (forall l, aware BRel true l \/ forall o o', rel (eqmaybe_aware ORel BRel) l o o') -> NI IRel (eqpair_LR BRel ORel) p ->
 NI (eqpair_LR BRel IRel) (eqmaybe_aware ORel BRel) (swi b p).
 Proof.
   intros I O IRel ORel BRel p b H_aware_ob H_NI_p.
   intro l.
-  (* Case on the premise itself; no decision on [aware] is needed. *)
   destruct (H_aware_ob l) as [H_aware | H_all].
   - split; [| split].
     + intros t [bi val_i] [bi' val_i'] n Hrel Htr.
@@ -1036,8 +968,6 @@ Proof.
     apply: (TR2 (reduce_loopO H1 H9) H2 (IH p'1 Hni'' H11)).
 Qed.
 
-(* Inserting an input in the external loop trace corresponds to inserting the
-   same input at some position in the internal trace. *)
 Lemma lt_ins_inl : forall I (IRel : cEquiv [I]) l t s, loop_trace IRel l t s ->
   forall n i, exists m, loop_trace IRel l (insert n (inl i) t) (insert m (inl i) s).
 Proof.
@@ -1053,9 +983,6 @@ Proof.
     + have [m Hm] := IH n i. exists m.+2 => /=. by apply: lt_out.
 Qed.
 
-(* The inverse decomposition: a loop trace of an inserted external input splits
-   into a loop trace of the base, with the input sitting at some internal
-   position; and the same skeleton works for any other input value. *)
 Lemma lt_ins_inl_inv : forall I (IRel : cEquiv [I]) l t n i S,
   loop_trace IRel l (insert n (inl i) t) S ->
   exists m s, loop_trace IRel l t s /\ S = insert m (inl i) s /\
@@ -1110,7 +1037,6 @@ Proof.
     have HtrS' := Hrem _ _ _ Hdis HtrS.
     apply: (Trace_p_to_loop Hlt0 Hni HtrS').
 Qed.
-
 
 Definition pl1 (I O1 O2 : Ty) (x : [I] + [Times O1 O2]) : [I] + [O1] :=
   match x with | inl i => inl i | inr o => inr o.1 end.
@@ -1193,23 +1119,11 @@ Proof.
     by apply: proj_to_par.
 Qed.
 
+(* === sta_NI under a state invariant === *)
 
-(* ===================================================================
-   OUR ADDITION (not in Rafnsson et al.): sta under a state invariant.
-
-   sta_NI asks for fv_NI and f_EP on *every* pair of related states.  When the
-   state updates preserve a predicate P that the initial state satisfies, every
-   state the sta ever holds satisfies P, and it suffices to prove the two
-   obligations for states in P.  The proof is sta_NI's, with P threaded through
-   the lthread lemmas: every state the proof passes to f or g is an iterate of
-   f and g from the initial state, so P holds of it.
-   =================================================================== *)
-
-(* f maps states in P to states in P. *)
 Definition pres_on (I V : Ty) (P : [V] -> Prop) (f : [I] -> [V] -> [V]) :=
   forall i v, P v -> P (f i v).
 
-(* fv_NI and f_EP, restricted to states in P. *)
 Definition fv_NI_on (I V : Ty) (P : [V] -> Prop) (IRel : cEquiv [I]) (VRel : cEquiv [V])
   (f : [I] -> [V] -> [V]) :=
   forall l (i i' : [I]), rel IRel l i i' ->
@@ -1227,8 +1141,6 @@ Variables (I O V : Ty) (P : [V] -> Prop) (VRel : cEquiv [V]) (IRel : cEquiv [I])
 Hypothesis Hpf : pres_on P f.
 Hypothesis Hpg : pres_on P g.
 
-(* The side goals the lemmas below leave: an obligation hypothesis, membership in
-   P of an iterate of f or g, or an obligation applied to related arguments. *)
 Ltac side_on Hf Hg :=
   solve [ done | apply Hf | apply Hg
         | apply Hpf; done | apply Hpg; done
@@ -1355,8 +1267,6 @@ Proof.
       * split; [apply Hw0 | eapply IH; [apply Hpg; done | apply Hlt]].
 Qed.
 
-(* sta_NI under the invariant P: the obligations on f and g are needed only for
-   states in P, provided the initial state is in P and f and g preserve P. *)
 Lemma sta_NI_pred : forall (p : Proc (Times V I) O) v,
     fv_NI_on P ORel VRel g -> fv_NI_on P IRel VRel f -> f_EP_on P IRel VRel f -> P v ->
     NI (eqpair_R VRel IRel) ORel p ->

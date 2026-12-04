@@ -14,35 +14,16 @@ Open Scope order_scope.
 
 Require Export NonInterference.theories.generic_model.
 
-(* =================================================================
-   One concrete system, shared by the instances in model_immediate.v,
-   model_sliced.v and model_timer_unmasked.v, and the machinery for running a model on it: named events,
-   trace tactics and the state along a run.
-   ================================================================= *)
+(* Concrete user processes, scheduler, and trace machinery. *)
 
-(* The public process emits the unit value [GetRequest]; the secret one
-   [Syscall] or [Idle]. *)
 Notation GetRequest := tt (only parsing).
 Notation Syscall := true (only parsing).
 Notation Idle := false (only parsing).
 
-(* === 1. A concrete system ===
+(* === 1. Concrete system === *)
 
-   Nothing in generic_model.v names a user process, a scheduler or a handler
-   length.  This section supplies one of each, so that the models can be run and
-   their behaviour exhibited as traces.  The slice size is the sliced policy's
-   own, in model_sliced.v. *)
-
-(* p_pub_concrete = out GetRequest *)
 Definition p_pub_concrete := @out Empty Unit GetRequest.
 
-
-(* alternate x y z pred =
-     map inl (fun o => if o is inr (true, _) then x else y)
-       (loop (map id inr
-         (sta (fun i v => if i is inl i' then v || pred i' else false)
-              (fun o v => v) false
-              (out z)))) *)
 Definition alternate (A B C : Ty) (x y : [B]) (z : [C]) (pred : [A] -> bool) :=
   @map _ (Sum _ _) (Sum _ (Times Bool C)) B
                         inl
@@ -55,39 +36,22 @@ Definition alternate (A B C : Ty) (x y : [B]) (z : [C]) (pred : [A] -> bool) :=
                            false
                            (@out (Times Bool _ ) C z)
                         )))).
-(* p_priv_concrete = alternate Syscall NOP tt (fun i => i == Notify) *)
 Definition p_priv_concrete := @alternate Bool Bool Unit Syscall Idle tt (fun i => i == Notify).
 
-(* scheduler =
-     map id (fun o => o.1 == 0)
-       (sta (fun _ v => v) (fun _ v => v.+1 %% 2) 1 (out tt))
-
-   It alternates the bit [user_pid] reads: true for the private user, false
-   for the public one.  The state is a counter modulo 2, like a handler's,
-   which the trace tactics reduce as they do the handlers. *)
 Definition scheduler : Proc Empty Bool :=
   map (O := Times Nat Unit) (O' := Bool) id
     (fun o => o.1 == 0)
     (sta (V := Nat) (O := Unit)
        (fun _ v => v) (fun _ v => v.+1 %% 2)
-       1                                      (*counted to 0 before the first output: starts with the private user*)
+       1
        (out (O := Unit) tt)).
 
-(* The concrete handler length: handlers are two output steps long. *)
 Definition handler_runtime := 2.
 
 Definition pool_concrete := pool handler_runtime p_pub_concrete p_priv_concrete scheduler.
 
-(* === 2. Example traces ===
+(* === 2. Example traces === *)
 
-   Each model is exercised on two runs of the concrete system, on the same input
-   schedule: one with no disk interrupt and one with a disk interrupt.  Reading
-   the two [model_immediate] traces against each other shows the leak -- the
-   public process loses output steps to the handler -- and the two
-   [model_sliced] traces show that it is gone.  The [model_sliced_userview]
-   traces are the [model_sliced] ones under [parse_output]. *)
-
-(* -- Named inputs and outputs -- *)
 Definition Tsum' := ([T_in] + [T_out])%type.
 Definition Tsum := Sum T_in T_out_userview.
 
@@ -126,20 +90,6 @@ Definition dI : [Tsum] := inl disk_in.
 Definition seqtype' := seq Tsum'.
 Definition seqtype := seq ([T_in] + [T_out_userview]).
 
-
-(* -- the four runs --
-
-   All four share one input schedule: the disk interrupt (if any) after step 1,
-   the timer interrupt after step 3; each has twelve output steps.  Without the
-   disk interrupt the two policies behave alike.  With it, model_immediate hands
-   steps 3-4 to the disk handler, taking them from the public process, while
-   model_sliced records the interrupt as pending and runs the disk handler in
-   place of the first NOP run of the slice.  Each "with" run minus its [dI'] is
-   the matching "no" run, so each pair is an instance of the deletion clause of
-   NI. *)
-
-(* Unfolds everything below the policy; a proof about a policy's concrete model
-   first unfolds the model itself. *)
 Ltac rewr := rewrite /model /reactive_system /pool_concrete /pool /slot /no_input /p_pub_concrete /alternate /p_priv_concrete /tI_o /ir_handler /scheduler /low_out.
 
 Ltac lsolv := try solve [ reduce_tac;reduce_tac | reduce_tac;try solve [reduce_once | econ];simpl;first (reduce_tac;reduce_tac)];simpl.
@@ -154,31 +104,16 @@ Ltac sta_state_reduce :=
                                                                                                           pattern state; match goal with |- ?F state => change (F reduced) end; cbv beta
   end.
 
-(* [econ], except that an output related at [public_equiv] (base_equiv: ~ S l \/
-   x = y) is closed by its equality side. *)
 Ltac tecon := first [right; reflexivity | econ].
 
 Ltac trace_step := (first [econ;[idtac | tecon | idtac] | econ];
   reduce_tac;try solve [reflexivity| reduce_tac;reduce_tac];simpl;try swi_instans;sta_state_reduce).
-(* the last element is proved by hand, to avoid evar holes in the proof *)
 Ltac trace_last := (first [econ;[idtac | tecon | idtac] | econ];
   reduce_tac2;try solve [reflexivity| reduce_tac2;reduce_tac2];simpl;try swi_instans);
   econ; reduce_tac2;reduce_tac2; tecon; tecon; reduce_tac; tecon; tecon;
   reduce_tac; tecon; tecon; reduce_tac; tecon; tecon; reduce_tac; tecon;
   tecon; reduce_tac; tecon; tecon; reduce_tac; tecon.
 
-(* -- The state along the four runs (Paper, Figs. 4 and 7, lower rows) --
-
-   [run_states] gives the state after each event of a run, from the policy's
-   initial state; [run_states_model] below shows these are the states the model
-   holds along that run.  [state_row] keeps
-   the slice counter, the timer and disk masks, and the disk and NOP pending
-   bits.  Under [model_immediate] the masks differ between the two runs: the
-   disk handler holds them set at steps 3-4, and the masks are public.  Under
-   [model_sliced] the counter and the masks agree; the runs differ only in the
-   private pending bits, and from the second run of the slice on not at all. *)
-(* The event a trace label is to the state: an input enters the loop tagged,
-   an output is fed back tagged. *)
 Definition event_of (x : Tsum') : [T_event] :=
   match x with inl i => tag_in i | inr o => tag_out o end.
 Definition run_states (init : [state_type])
@@ -189,14 +124,6 @@ Definition state_row (v : [state_type]) :=
   (get_slice_count v, get_ir_mask v timer_irq, get_ir_mask v disk_irq,
    get_ir_pending v disk_irq, get_ir_pending v nop_irq).
 
-(* -- The state rows are the model's own states --
-
-   [state_step] is a function on states, and the model holds its state inside a
-   [sta].  [system v q] is the model with state [v] and pool [q]; reduction stays
-   in this form, and moves the state by exactly [state_step].  So the n-th entry
-   of [run_states es] is the state the model holds after the first n+1 events of
-   [es], for any [es] that is a trace of the model at [public_equiv], such as the
-   four runs ([trace_immediate_no_dI'] and the others, in the policy files). *)
 Inductive Steps (I O : Ty) : seq ([I] + [O]) -> Proc I O -> Proc I O -> Prop :=
 | Steps0 p : Steps nil p p
 | StepsI p i p' t p'' : reduceI p i p' -> Steps t p' p'' -> Steps (inl i :: t) p p''
