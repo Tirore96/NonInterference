@@ -3,12 +3,8 @@ Set Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
 
-Require Import RelationClasses.
 From mathcomp Require Import all_ssreflect.
 From mathcomp Require Import order.
-From HB Require Import structures.
-From deriving Require Import deriving.
-Require Import Coq.Classes.DecidableClass.
 Import Order.TTheory.
 Open Scope order_scope.
 
@@ -54,7 +50,6 @@ Definition pending := Bool.
 Definition ir_bits := Times pending mask.
 Definition slice_count := Nat.
 Definition ic := Times ir_bits (Times ir_bits ir_bits).
-Definition count := Nat.
 Definition re_sched := Bool.
 Definition prev_pid := Bool.
 Definition pids := Times cur_pid prev_pid.
@@ -68,8 +63,6 @@ Definition irq_of_input (i : [T_in]) : [irq] :=
   if i is Some _ then timer_irq else disk_irq.
 Definition all_interrupts : seq [irq] :=
   [:: timer_irq; disk_irq; nop_irq].
-Definition sans_timer : seq [irq] :=
-  [:: disk_irq; nop_irq].
 Definition state_type := Times pids bool_state.
 
 Definition get_pids (v : [state_type]) := v.1.
@@ -118,19 +111,10 @@ Definition update_ir_pending (v : [state_type]) (ir : [irq]) pending : [state_ty
 Definition update_ir_mask (v : [state_type]) (ir : [irq]) mask : [state_type] :=
   update_ir_bits v ir (get_ir_pending v ir,mask).
 
-Definition or_ir_bits (b1 b2 : [ir_bits]) : [ir_bits] := (b1.1 || b2.1, b1.2 || b2.2).
-Definition or_ic (c1 c2 : [ic]) : [ic] :=
-  (or_ir_bits c1.1  c2.1,
-   (or_ir_bits c1.2.1 c2.2.1,
-    or_ir_bits c1.2.2 c2.2.2)).
-Definition or_bool_state (s1 s2 : [bool_state]) : [bool_state] := (s1.1 || s2.1, (s1.2.1, or_ic s1.2.2 s2.2.2)).
-
 Definition set_masks (v : [state_type]) : [state_type] :=
   foldr (fun I v' => update_ir_mask v' I true) v all_interrupts.
 Definition unset_masks (v : [state_type]) : [state_type] :=
   foldr (fun I v' => update_ir_mask v' I false) v all_interrupts.
-Definition unset_masks_sans (v : [state_type]) : [state_type] :=
-  foldr (fun I v' => update_ir_mask v' I false) v sans_timer.
 Definition unset_tI (v : [state_type]) : [state_type] := update_ir_mask v timer_irq false.
 Definition set_tI (v : [state_type]) : [state_type] := update_ir_mask v timer_irq true.
 Definition masks_set (v : [state_type]) :=

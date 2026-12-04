@@ -5,8 +5,6 @@ Unset Printing Implicit Defensive.
 Require Import RelationClasses.
 From mathcomp Require Import all_ssreflect.
 From mathcomp Require Import order.
-From HB Require Import structures.
-From deriving Require Import deriving.
 From Paco Require Import paco.
 
 Import Order.TTheory.
@@ -47,10 +45,6 @@ Proof. intros A C. destruct C. simpl. eauto. Qed.
 Lemma dis_rel_l : forall (A : Set) (C : cEquiv A) l a b,
     dis C l a -> rel C l a b -> dis C l b.
 Proof. intros. eapply (proj2 (dis_rel H b)). eauto. Qed.
-
-Lemma dis_rel_r : forall (A : Set) (C : cEquiv A) l a b,
-    dis C l a -> rel C l b a -> dis C l b.
-Proof. intros. eapply dis_rel_l; eauto. Qed.
 
 Definition cEquiv_of_lEquiv (A : Set) (R : lEquiv A) : cEquiv A.
   refine (@CEquiv _ (lunobs R) (lobs R) _ _ _ _).
@@ -100,22 +94,6 @@ Definition lEquiv_of_cEquiv (A : Set) (C : cEquiv A) : lEquiv A.
   - intros l0 l1 Hl [a|] [b|]; simpl; intros;
       eauto using rel_mono, dis_mono.
 Defined.
-
-Lemma cEquiv_of_lEquiv_rel : forall (A : Set) (R : lEquiv A) l a b,
-    rel (cEquiv_of_lEquiv R) l a b <-> lobs R l a b.
-Proof. reflexivity. Qed.
-
-Lemma cEquiv_of_lEquiv_dis : forall (A : Set) (R : lEquiv A) l a,
-    dis (cEquiv_of_lEquiv R) l a <-> lunobs R l a.
-Proof. reflexivity. Qed.
-
-Lemma lEquiv_of_cEquiv_obs : forall (A : Set) (C : cEquiv A) l a b,
-    lobs (lEquiv_of_cEquiv C) l a b <-> rel C l a b.
-Proof. reflexivity. Qed.
-
-Lemma lEquiv_of_cEquiv_unobs : forall (A : Set) (C : cEquiv A) l a,
-    lunobs (lEquiv_of_cEquiv C) l a <-> dis C l a.
-Proof. reflexivity. Qed.
 
 Theorem lEquiv_of_cEquivK : forall (A : Set) (R : lEquiv A) l x y,
     lrel (lEquiv_of_cEquiv (cEquiv_of_lEquiv R)) l x y <-> lrel R l x y.

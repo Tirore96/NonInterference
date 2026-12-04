@@ -3,12 +3,8 @@ Set Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
 
-Require Import RelationClasses.
 From mathcomp Require Import all_ssreflect.
 From mathcomp Require Import order.
-From HB Require Import structures.
-From deriving Require Import deriving.
-Require Import Coq.Classes.DecidableClass.
 Import Order.TTheory.
 Open Scope order_scope.
 
@@ -188,11 +184,6 @@ Proof.
 ssa; de x; de y; ssa. by move/(private_not_bot' H): H0 => ->.
 Qed.
 
-Lemma eqmaybe_nonbot_at_bot : forall (A : Ty) (x y : [Option A]), rel (eqmaybe_nonbot (private_equiv _)) \bot x y.
-Proof.
-  ssa. de x. de y. de y.
-Qed.
-
 Lemma out_equiv_full_not_bot : forall i i' l, l <> \bot -> rel (out_equiv_full) l i i' -> i = i'.
 Proof.
   intros.
@@ -219,6 +210,7 @@ Lemma false_equiv_aware : forall l, aware false_equiv true l.
 Proof.
 intros. rewrite /aware. intros. ssa. subst. simpl. intro. ssa.
 Qed.
+
 Definition bool_to_option (b : bool) : [Option Unit] := if b then Some tt else None.
 
 Lemma false_equiv_option_rel l b b' :
@@ -271,77 +263,6 @@ Lemma fv_NI_comp : forall (I V: Ty) (IRel : cEquiv [I]) (VRel : cEquiv [V]) (f f
     fv_NI IRel VRel VRel f -> fv_NI IRel VRel VRel f' -> fv_NI IRel VRel VRel (fun i => (f' i) \o (f i)).
 Proof.
 intros. move: H H0. rewrite /fv_NI. ssa.
-Qed.
-
-Definition ready_aux (v : [state_type]) := ir_ready v timer_irq /\ first_ready v = Some timer_irq \/ ~ ir_ready v timer_irq /\ ir_ready v disk_irq /\ first_ready v = Some disk_irq \/  ~ ir_ready v timer_irq /\ ~ ir_ready v disk_irq /\ ir_ready v nop_irq /\ first_ready v = Some nop_irq \/ ~ ir_ready v timer_irq /\ ~ ir_ready v disk_irq /\ ~ ir_ready v nop_irq /\ first_ready v = None.
-
-Lemma ready_auxP v : ready_aux v.
-Proof.
-  rewrite /ready_aux.
-  destruct (ir_ready v timer_irq) eqn:Heqn. left. ssa.
-  rewrite /first_ready. rewrite /all_interrupts /ohead. rewrite /filter.
-  rewrite Heqn. done.
-  right.
-  destruct (ir_ready v disk_irq) eqn:Heqn'.
-  left. con. done. con. done.
-  rewrite /first_ready /ohead /filter /all_interrupts Heqn Heqn' //.
-  right.
-  destruct (ir_ready v nop_irq) eqn:Heqn''.
-  left. con. done. con. done. con. done.
-  rewrite /first_ready /ohead /filter /all_interrupts Heqn Heqn' Heqn''//.
-  rewrite /first_ready /ohead /filter /all_interrupts Heqn Heqn' Heqn''//. ssa.
-Qed.
-
-Definition ready_cases (v v' : [state_type]) := ready_aux v /\ ready_aux v'.
-
-Definition ready_aux2 (v : [state_type]) := ir_ready v disk_irq /\ first_ready v = Some disk_irq \/
-                                             ~ ir_ready v disk_irq /\ ir_ready v nop_irq /\ first_ready v = Some nop_irq \/
-                                             ~ ir_ready v disk_irq /\ ~ ir_ready v nop_irq /\ first_ready v = None.
-
-Definition ready_cases2 (v v' : [state_type]) := ir_ready v timer_irq /\ ir_ready v' timer_irq /\ first_ready v = Some timer_irq /\ first_ready v' = Some timer_irq \/
-                                                  ~ ir_ready v timer_irq /\ ~ ir_ready v' timer_irq /\
-                                                    ready_aux2 v /\ ready_aux2 v'.
-
-Lemma ready_casesP v v' : ready_cases v v'.
-Proof.
-  rewrite /ready_cases. con. apply ready_auxP. apply ready_auxP.
-Qed.
-
-Lemma ready_cases2P v v' : ir_ready v timer_irq = ir_ready v' timer_irq -> ready_cases2 v v'.
-Proof.
-  rewrite /ready_cases2.
-  move: (ready_casesP v v'). rewrite /ready_cases. case.
-  rewrite /ready_aux. intros. rewrite H in a b. rewrite H.
-  de a. de b.
-  de H2. de H2. de H0. de b. de H3. right. ssa. rewrite /ready_aux2. ssa. rewrite /ready_aux2. ssa.
-  de H3. right. ssa.
-  rewrite /ready_aux2;ssa.
-  rewrite /ready_aux2;ssa.
-  right. ssa.
-  rewrite /ready_aux2;ssa.
-  rewrite /ready_aux2;ssa.
-  de H0.
-  de b. de H4.
-  right. ssa.
-  rewrite /ready_aux2;ssa.
-  rewrite /ready_aux2;ssa.
-  de H4.
-  right.
-  ssa.
-  rewrite /ready_aux2;ssa.
-  rewrite /ready_aux2;ssa.
-  right.
-  ssa; rewrite /ready_aux2;ssa.
-  de b. de H4.
-  right;  rewrite /ready_aux2;ssa.
-  de H4.
-  right;  rewrite /ready_aux2;ssa.
-  right;  rewrite /ready_aux2;ssa.
-Qed.
-
-Lemma first_ready_update_re_sched : forall v b, first_ready (update_re_sched v b) = first_ready v.
-Proof.
-  intros. cbv. ssa.
 Qed.
 
 (* === Slot obligations and parametric NI === *)

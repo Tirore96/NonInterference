@@ -3,12 +3,8 @@ Set Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
 
-Require Import RelationClasses.
 From mathcomp Require Import all_ssreflect.
 From mathcomp Require Import order.
-From HB Require Import structures.
-From deriving Require Import deriving.
-Require Import Coq.Classes.DecidableClass.
 Import Order.TTheory.
 Open Scope order_scope.
 
@@ -92,7 +88,6 @@ Definition seqtype := seq ([T_in] + [T_out_userview]).
 
 Ltac rewr := rewrite /model /reactive_system /pool_concrete /pool /slot /no_input /p_pub_concrete /alternate /p_priv_concrete /tI_o /ir_handler /scheduler /low_out.
 
-Ltac lsolv := try solve [ reduce_tac;reduce_tac | reduce_tac;try solve [reduce_once | econ];simpl;first (reduce_tac;reduce_tac)];simpl.
 Ltac reduce_tac2 :=
   (try rewr);
    (repeat

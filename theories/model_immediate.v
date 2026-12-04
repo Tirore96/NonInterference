@@ -3,12 +3,8 @@ Set Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
 
-Require Import RelationClasses.
 From mathcomp Require Import all_ssreflect.
 From mathcomp Require Import order.
-From HB Require Import structures.
-From deriving Require Import deriving.
-Require Import Coq.Classes.DecidableClass.
 Import Order.TTheory.
 Open Scope order_scope.
 

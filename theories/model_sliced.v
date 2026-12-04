@@ -3,12 +3,8 @@ Set Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
 
-Require Import RelationClasses.
 From mathcomp Require Import all_ssreflect.
 From mathcomp Require Import order.
-From HB Require Import structures.
-From deriving Require Import deriving.
-Require Import Coq.Classes.DecidableClass.
 Import Order.TTheory.
 Open Scope order_scope.
 
@@ -228,11 +224,6 @@ Definition slice_runs := 2.
 Definition model_sliced_concrete := model_sliced handler_runtime slice_runs p_pub_concrete p_priv_concrete scheduler.
 Definition model_sliced_userview_concrete :=
   model_sliced_userview handler_runtime slice_runs p_pub_concrete p_priv_concrete scheduler.
-
-Lemma slice_at_boundary_reachable n :
-  n.+1 <= slice_runs * handler_runtime ->
-  slice_at_boundary handler_runtime n.+1 = ((n.+1 == 2) || (n.+1 == 4)).
-Proof. by case: n => [|[|[|[|n]]]]. Qed.
 
 Definition sliced_no_dI' : seqtype' := [::out_get';out_get';out_get';tI';out_get';tmr_step';tmr_done';nop_step';nop_done';nop_step';nop_done';sched_priv';out_nop'].
 Definition sliced_with_dI' : seqtype' := [::out_get';dI';out_get';out_get';tI';out_get';tmr_step';tmr_done';dsk_step';dsk_done';nop_step';nop_done';sched_priv';out_syscall'].

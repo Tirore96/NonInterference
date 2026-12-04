@@ -5,9 +5,6 @@ Unset Printing Implicit Defensive.
 Require Import RelationClasses.
 From mathcomp Require Import all_ssreflect.
 From mathcomp Require Import order.
-From HB Require Import structures.
-From deriving Require Import deriving.
-Require Import Stdlib.Classes.DecidableClass.
 
 Import Order.TTheory.
 Open Scope order_scope.
@@ -106,17 +103,6 @@ Proof.
   econ. done. eauto.
 Qed.
 
-Lemma map_trace_remove3 : forall (I I' O O' : Ty) (ORel' : cEquiv [O']) (f : [I] -> [I']) (g : [O] -> [O']) l t t' n,
-    MapTrace f g ORel' l t t' ->  MapTrace f g ORel' l (remove n t) (remove n t').
-Proof.
-  intros. elim : t n t' H.
-  case. ssa. inv H. econ. 
-  ssa. de t'. inv H.
-
-  ssa. inv H0. de n.  
-  econ. eauto. de n. econ. done. eauto.
-Qed.
-
 Lemma map_trace_insert4 : forall (I I' O O' : Ty) (ORel' : cEquiv [O']) (f : [I] -> [I']) (g : [O] -> [O']) l t t' n (i i' : [I]),
     MapTrace f g ORel' l (insert n (inl i) t) (insert n (inl (f i)) t') ->  MapTrace f g ORel' l (insert n (inl i') t) (insert n (inl (f i')) t').
 Proof.
@@ -196,35 +182,6 @@ Fixpoint projOl (V I O : Ty) (t : seq ([Times V I] + [Times V O])) : seq ([Times
   match t with
   | nil => nil
   | x :: t' => projO x :: projOl t'
-  end.
-
-Lemma sta_proj : forall (I O V : Ty) (p : Proc (Times V I) O) (VRel : cEquiv [V]) (ORel : cEquiv [O]) (f : [I] -> [V] -> [V]) (g : [O] -> [V] -> [V]) l v ts,
-    Trace (eqpair VRel ORel) l ts (sta f g v p) ->
-    exists t, ts = projIl t /\ Trace ORel l (projOl t) p.
-Proof.
-  intros I O V p VRel ORel f g l v ts. move: p v. elim: ts.
-  - intros p v HT. exists nil. ssa.
-  - intros a ts IH p v HT. inv HT.
-    + match_dd. move: (IH _ _ H3) => [t] [Hpi] Hpo.
-      exists (inl (f i v, i) :: t). split.
-      * simpl. rewrite Hpi. done.
-      * simpl. econ. eauto. apply Hpo.
-    + match_dd. move: (IH _ _ H4) => [t] [Hpi] Hpo.
-      exists (inr o :: t). split.
-      * simpl. rewrite Hpi. done.
-      * simpl. econ. eauto. 2: apply Hpo. move: H2 => /rel_eqpair [_ HO]. apply HO.
-Qed.
-
-Lemma sta_proj_insert : forall (I O V : Ty) (p : Proc (Times V I) O) (VRel : cEquiv [V]) (ORel : cEquiv [O]) (f : [I] -> [V] -> [V]) (g : [O] -> [V] -> [V]) l v n i t,
-    Trace (eqpair VRel ORel) l (insert n (inl i) t) (sta f g v p) ->
-    exists T, insert n (inl i) t = projIl T /\ Trace ORel l (projOl T) p.
-Proof. intros. eapply sta_proj. apply H. Qed.
-
-Fixpoint threaded (V I O : Ty) (f : [I]->[V]->[V]) (g : [O]->[V]->[V]) (v : [V]) (t : seq ([Times V I] + [Times V O])) : Prop :=
-  match t with
-  | nil => True
-  | inl wi :: t' => fst wi = f (snd wi) v /\ threaded f g (f (snd wi) v) t'
-  | inr wo :: t' => fst wo = g (snd wo) v /\ threaded f g (g (snd wo) v) t'
   end.
 
 Lemma reduceI_det : forall I O (p : Proc I O) i p1, reduceI p i p1 -> forall p2, reduceI p i p2 -> p1 = p2.
@@ -516,32 +473,6 @@ Proof.
         exists t'. split.
         { exact Htrace. }
         { eapply ST2_false; eauto. }
-Qed.
-
-Lemma swi_trace_insert : forall (I O : Ty) (ORel : cEquiv [O]) (BRel : cEquiv [Bool]) l b t t' n (i : bool * [I]),
-    i.1 = false ->
-    SwiTrace ORel BRel l b (insert n (inl i) t) t' ->
-    exists n' t'', t' = insert n' (inl i.2) t'' /\ SwiTrace ORel BRel l b t t''.
-Proof.
-  intros I O ORel BRel l b t t' n i Hi1 H.
-  elim: t b t' n H => [| a t IH] b t' n H.
-  - ssa. destruct n; simpl in H.
-    + inv H. match goal with | Hswi : SwiTrace _ _ _ _ _ _ |- _ => inversion Hswi; subst end.
-      exists 0, nil. split; [done | constructor].
-    + inv H. exists 1, nil. split; [done | constructor].
-  - ssa. destruct n; simpl in H.
-    + inv H. exists 0, t_p. split; [done |].
-      simpl in Hi1. rewrite Hi1 xorFalse in H4. exact H4.
-    + inv H.
-      * ssa. match goal with | Hswi : SwiTrace _ _ _ _ _ _ |- _ => destruct (IH _ _ _ Hswi) as [n' [t'' [-> Hswi2]]] end.
-        exists n'.+1, (inl i0 :: t''). split; [done |].
-        constructor. exact Hswi2.
-      * ssa. match goal with | Hswi : SwiTrace _ _ _ _ _ _ |- _ => destruct (IH _ _ _ Hswi) as [n' [t'' [-> Hswi2]]] end.
-        exists n', t''. split; [done |].
-        eapply ST2_false; eauto.
-      * ssa. match goal with | Hswi : SwiTrace _ _ _ _ _ _ |- _ => destruct (IH _ _ _ Hswi) as [n' [t'' [-> Hswi2]]] end.
-        exists n'.+1, (inr (b_out, o) :: t''). split; [done |].
-        eapply ST2_true; eauto.
 Qed.
 
 Lemma swi_trace_insert_conv : forall (I O : Ty) (ORel : cEquiv [O]) (BRel : cEquiv [Bool]) l b t t_p n (i : bool * [I]),

@@ -8,7 +8,6 @@ From mathcomp Require Import all_ssreflect.
 From mathcomp Require Import order.
 From HB Require Import structures.
 From deriving Require Import deriving.
-Require Import Stdlib.Classes.DecidableClass.
 From Stdlib Require Eqdep_dec.
 
 Import Order.TTheory.
@@ -22,8 +21,7 @@ Definition level := L.
 Ltac con := constructor.
 Ltac econ := econstructor.
 Ltac inv H := inversion H;subst.
-Ltac econs := try do ? econ; done.
-                     
+
 Ltac split_ando :=
   intros;
    repeat
@@ -36,19 +34,6 @@ Ltac split_ando :=
     | H : ex _ |- _ => destruct H
     end; auto.
 
-Ltac split_and :=
-  intros;
-   repeat
-    match goal with
-    | H:is_true (_ && _) |- _ => destruct (andP H); clear H
-    | H:_ && _ = true |- _ => destruct (andP H); clear H
-    | H:_ /\ _ |- _ => destruct H
-    | |- _ /\ _ => con
-    | |- is_true (_ && _) => apply /andP ; con
-    | H : ex _ |- _ => destruct H
-    end; auto;subst.
-
-Ltac ssa' := rewrite ?inE;simpl in *; split_and;try done.
 Ltac ssa := rewrite ?inE;simpl in *; split_ando;try done.
 
 Ltac de i := destruct i;ssa.
@@ -117,16 +102,7 @@ Arguments out {_} {_} o.
 
 Definition xor (b1 b2 : bool) := (Datatypes.negb (b1 == b2)).
 
-Lemma xorK : forall x y, xor (xor x y) y = x.
-Proof. by destruct x, y. Qed.
-
-Lemma xorC : forall x y, xor x y = xor y x.
-Proof. by destruct x, y. Qed.
-
 Lemma xorFalse : forall x, xor x false = x.
-Proof. by destruct x. Qed.
-
-Lemma xorTrue : forall x, xor x true = negb x.
 Proof. by destruct x. Qed.
 
 Inductive reduceI : forall (I O : Ty), Proc I O -> interp I -> Proc I O -> Prop :=
@@ -408,9 +384,6 @@ Ltac match_dd_once :=
 Ltac match_dd := 
    repeat match_dd_once.
 
-Ltac match_dd_o := 
-   repeat (match_dd_once;eauto).
-
 Ltac match_dd_out_first :=
   repeat (match goal with H : reduceO ?p _ _ |- _ => check_if_var p; inv_red H end);
   match_dd.
@@ -425,12 +398,6 @@ Fixpoint insert (A : Set) (n : nat) (a : A) (l : seq A) :=
   match n with
   | 0 => a::l
   | n'.+1 => if l is a'::l' then a'::(insert n' a l') else nil
-  end.
-
-Fixpoint remove (A : Set) (n : nat) (l : seq A) :=
-  match n with
-  | 0 => if l is a::l' then l' else nil
-  | n'.+1 => if l is a::l' then a::(remove n' l') else nil
   end.
 
 Definition NI_l (I O : Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (l : level) (p : Proc I O) : Prop :=
@@ -516,15 +483,6 @@ Qed.
 Lemma private_dis (A : Ty) l (x : [A]) : dis (private_equiv _) l x <-> l = \bot.
 Proof. exact: not_not_bot. Qed.
 
-Lemma private_rel (A : Ty) l (x y : [A]) :
-  rel (private_equiv _) l x y <-> l <> \bot /\ x = y \/ l = \bot.
-Proof.
-split.
-- case: (eqVneq l \bot) => [->|/eqP N]; first by right.
-  by move/(private_not_bot' N) => ->; left.
-- by case=> [[N ->]|->]; [right|left].
-Qed.
-
 Lemma dis_rel_dis : forall (I : Ty) (IRel : cEquiv [I]) l x y, dis IRel l x -> rel IRel l x y -> dis IRel l y.
 Proof.
   intros. de IRel. apply/i;eauto.
@@ -607,10 +565,6 @@ Definition eqpair {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([
   - ssa.
 Defined.
 
-Definition eqpair_L {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([Times I O]).
-  apply:(@eqpair_aux _ _ IRel ORel (fun l io => dis IRel l io.1)); ssa; eauto.
-Defined.
-
 Definition eqpair_R {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([Times I O]).
   apply:(@eqpair_aux _ _ IRel ORel (fun l io => dis ORel l io.2)); ssa; eauto.
 Defined.
@@ -620,66 +574,40 @@ Definition eqpair_LR {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv
            (fun l io => dis IRel l io.1 /\ dis ORel l io.2)); ssa; eauto.
 Defined.
 
-Definition eqsum_aux {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O])
-                     (D : level -> [I] -> Prop) :
-  (forall l0 l1, order l0 l1 -> forall i, D l1 i -> D l0 i) ->
-  (forall l i0, D l i0 -> forall i1, D l i1 <-> rel IRel l i0 i1) ->
-  cEquiv ([Sum I O]).
-  move=> Hmon Hl.
-  assert (HlD : forall l i0 i1, D l i0 -> rel IRel l i0 i1 -> D l i1)
-    by (intros; by apply/(Hl _ _ H)).
-  assert (HlR : forall l i0 i1, D l i0 -> D l i1 -> rel IRel l i0 i1)
-    by (intros; by apply/(Hl _ _ H)).
-  refine (@CEquiv _
-            (fun l x => match x with | inl i => D l i | inr _ => False end)
-            (fun l x y => match x,y with
-                          | inl i1,inl i2 => rel IRel l i1 i2
-                          | inr o1,inr o2 => rel ORel l o1 o2
-                          | _,_ => False
-                          end)
-            _ _ _ _).
-  - move=> l. con.
-    move=> x. de x.
-    move=> x y. de x; de y; ssa; eauto.
-    move=> x y z. de x; de y; de z; ssa; eauto.
-  - move=> l0 l1 Hord x y. de x; de y; ssa; eauto.
-  - move=> l0 l1 Hord x. de x. eauto.
-  - move=> l x Hx y. de x; de y; con; ssa; eauto.
-Defined.
-
 Definition eqsum {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([Sum I O]).
-  apply:(@eqsum_aux _ _ IRel ORel (fun l i => False)); ssa.
-Defined.
-
-Definition eqsum_aux_R {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O])
-                       (D : level -> [O] -> Prop) :
-  (forall l0 l1, order l0 l1 -> forall o, D l1 o -> D l0 o) ->
-  (forall l o0, D l o0 -> forall o1, D l o1 <-> rel ORel l o0 o1) ->
-  cEquiv ([Sum I O]).
-  move=> Hmon Hl.
-  assert (HlD : forall l o0 o1, D l o0 -> rel ORel l o0 o1 -> D l o1)
-    by (intros; by apply/(Hl _ _ H)).
-  assert (HlR : forall l o0 o1, D l o0 -> D l o1 -> rel ORel l o0 o1)
-    by (intros; by apply/(Hl _ _ H)).
   refine (@CEquiv _
-            (fun l x => match x with | inl _ => False | inr o => D l o end)
+            (fun _ _ => False)
             (fun l x y => match x,y with
-                          | inl i1,inl i2 => rel IRel l i1 i2
-                          | inr o1,inr o2 => rel ORel l o1 o2
-                          | _,_ => False
+                          | inl i1, inl i2 => rel IRel l i1 i2
+                          | inr o1, inr o2 => rel ORel l o1 o2
+                          | _, _ => False
                           end)
             _ _ _ _).
   - move=> l. con.
-    move=> x. de x.
-    move=> x y. de x; de y; ssa; eauto.
-    move=> x y z. de x; de y; de z; ssa; eauto.
+    + by case.
+    + move=> x y. de x; de y; ssa; eauto.
+    + move=> x y z. de x; de y; de z; ssa; eauto.
   - move=> l0 l1 Hord x y. de x; de y; ssa; eauto.
-  - move=> l0 l1 Hord x. de x. eauto.
-  - move=> l x Hx y. de x; de y; con; ssa; eauto.
+  - done.
+  - ssa.
 Defined.
 
 Definition eqsum_R {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([Sum I O]).
-  apply:(@eqsum_aux_R _ _ IRel ORel (dis ORel)); ssa; eauto.
+  refine (@CEquiv _
+            (fun l x => match x with | inl _ => False | inr o => dis ORel l o end)
+            (fun l x y => match x,y with
+                          | inl i1, inl i2 => rel IRel l i1 i2
+                          | inr o1, inr o2 => rel ORel l o1 o2
+                          | _, _ => False
+                          end)
+            _ _ _ _).
+  - move=> l. con.
+    + by case.
+    + move=> x y. de x; de y; ssa; eauto.
+    + move=> x y z. de x; de y; de z; ssa; eauto.
+  - move=> l0 l1 Hord x y. de x; de y; ssa; eauto.
+  - move=> l0 l1 Hord x. de x; eauto.
+  - move=> l x Hx y. de x; de y; con; ssa; eauto.
 Defined.
 
 Definition eqmaybe_dis {V : Ty} (P: levelPred) (VRel : cEquiv [V]) l (v : [Option V]) := if v is Some v' then dis VRel l v' else ~ P l.
@@ -718,10 +646,6 @@ intros.
     de a0. de a1. eauto. de a1.
 Defined.    
 
-Definition Option_presP_all : presP (fun _ => True).
-  rewrite /presP. eauto.
-Qed.
-
 Definition aware (V : Ty) (VRel : cEquiv [V]) (v : [V]) : levelPred
   := fun l => (forall v', rel VRel l v v' -> v = v' /\ ~ dis VRel l v').
 
@@ -735,25 +659,17 @@ Definition Option_presP_nobody : presP (fun _ => False).
   rewrite /presP. eauto.
 Qed.
 
-Definition Option_presP_nonbot : presP (fun l => l <> \bot).
-  rewrite /presP. intros. subst. rewrite /order in H. intro. subst. apply/H0.  rewrite lex0 in H. by apply/eqP.
-Qed.
+Definition eqmaybe_all {V : Ty} (VRel : cEquiv [V]) : cEquiv ([Option V]) :=
+  eqmaybe VRel presP_all.
 
-Definition eqmaybe_all {V : Ty} (VRel : cEquiv [V]) : cEquiv ([Option V]).
-  apply:eqmaybe. apply VRel. apply: Option_presP_all.
-Defined.
+Definition eqmaybe_nonbot {V : Ty} (VRel : cEquiv [V]) : cEquiv ([Option V]) :=
+  eqmaybe VRel presP_nonbot.
 
-Definition eqmaybe_nonbot {V : Ty} (VRel : cEquiv [V]) : cEquiv ([Option V]).
-  apply:eqmaybe. apply VRel. apply: Option_presP_nonbot.
-Defined.
+Definition eqmaybe_aware {V : Ty} (VRel : cEquiv [V]) (BRel : cEquiv [Bool]) : cEquiv ([Option V]) :=
+  eqmaybe VRel (@Option_presP_aware BRel).
 
-Definition eqmaybe_aware {V : Ty} (VRel : cEquiv [V]) (BRel : cEquiv [Bool]) : cEquiv ([Option V]).
-  apply:eqmaybe. apply VRel. apply: Option_presP_aware. apply BRel.
-Defined. 
-
-Definition eqmaybe_nobody {V : Ty} (VRel : cEquiv [V]) : cEquiv ([Option V]).
-  apply:eqmaybe. apply VRel. apply:Option_presP_nobody.
-Defined.
+Definition eqmaybe_nobody {V : Ty} (VRel : cEquiv [V]) : cEquiv ([Option V]) :=
+  eqmaybe VRel Option_presP_nobody.
 
 Definition eqsum_LR {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) : cEquiv ([Sum I O]).
   refine (@CEquiv _
@@ -820,36 +736,6 @@ Ltac reduce_once :=
     | |- reduceO (@maybe _ _ _) _ _ => apply: reduce_maybeO
     end.
 
-Ltac debug_reduce :=
-    match goal with
-    | |- reduceI ?p ?i _ => idtac "reduceI" i
-    | |- reduceO ?p ?o _ => idtac "reduceO" o
-    end.
-
-Ltac reduce_once_v :=
-  simpl;
-    match goal with
-    | |- reduceI (@out _ _ _) _ _ => apply: reduce_outI
-    | |- reduceI (@map _ _ _ _ _ _ _) ?i _ => idtac "map_in" i;apply: reduce_mapI
-    | |- reduceI (@sta _ ?O _ _ _ ?v ?p) ?i _ => idtac "state" v;idtac "state input" i;idtac "continuation" p;idtac "output type" O;apply: reduce_staI
-    | |- reduceI (@swi _ _ _ _) _ _ => apply: reduce_swiI
-    | |- reduceI (par _ _) _ _ => apply: reduce_parI
-    | |- reduceI (@loop _ _) _ _ => apply: reduce_loopI                                                  
-    | |- reduceI (@maybe _ _ _) None _ => idtac "maybe none"; apply: reduce_maybeI
-    | |- reduceI (@maybe _ _ _) (Some _) _ => idtac "maybe some"; apply: reduce_maybeI2
-
-    | |- reduceO (@out _ _ _) _ _ => apply: reduce_outO
-    | |- reduceO (@map _ _ _ _ _ _ _) ?o _ => idtac "map_out" o;apply: reduce_mapO
-    | |- reduceO (@sta _ _ _ _ _ ?v _) _ _ => idtac "state" v;apply: reduce_staO
-    | |- reduceO (@swi _ _ _ _) None _ => apply: reduce_swiO
-    | |- reduceO (@swi _ _ _ _) (Some _) _ => apply: reduce_swiO2
-    | |- reduceO (@swi _ _ false _) _ _ => apply: reduce_swiO
-    | |- reduceO (@swi _ _ true _) _ _ => apply: reduce_swiO2                                                       
-    | |- reduceO (par _ _) _ _ => apply: reduce_parO
-    | |- reduceO (@loop _ _) _ _ => apply: reduce_loopO
-    | |- reduceO (@maybe _ _ _) _ _ => apply: reduce_maybeO
-    end.
-
 Ltac controlled_eauto := 
     match goal with
     | |- reduceI _ _ _ => idtac
@@ -863,149 +749,56 @@ Ltac reduce_tac :=
    (repeat
       reduce_once);(try swi_instans);controlled_eauto; rewrite ?eqxx /= /xor /=.
 
-Ltac reduce_tac_v :=
-  (try rewr);(rewrite ?eqxx /= /xor /= );
-   repeat first [reduce_once_v;first try econ | swi_instans].
-
 Definition f_NI {I O :Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I] -> [O]) := forall (l : level) (i i' : [I]), rel IRel l i i' -> rel ORel l (f i) (f i').
 Definition f_PU {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I] -> [O]) := forall l (i : [I]), dis IRel l i -> dis ORel l (f i).
-Definition f_NI_PU {I O : Ty} (IRel : cEquiv [I]) (ORel : cEquiv [O]) (f : [I] -> [O])  := f_NI IRel ORel f /\ f_PU IRel ORel f.
 Definition fv_NI (I O V: Ty) (IRel : cEquiv [I]) (ORel : cEquiv [O]) (VRel : cEquiv [V])  (f : [I] -> [V] -> [O]) := forall l (i i' : [I]), rel IRel l i i' -> forall (v v' : [V]), rel VRel l v v' -> rel ORel l (f i v) (f i' v').
 Definition f_EP (I V: Ty) (IRel : cEquiv [I]) (VRel : cEquiv [V]) (f : [I] -> [V] -> [V]) := forall l i, dis IRel l i -> forall v, rel VRel l (f i v) v.
 
 Lemma rel_eqpair : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, rel (eqpair ARel BRel) l a b -> rel ARel l a.1 b.1 /\ rel BRel l a.2 b.2.
-Proof.
-  ssa.
-Qed.
+Proof. ssa. Qed.
 
-Lemma rel_eqpair2 : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, 
+Lemma rel_eqpair2 : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b,
     rel ARel l a.1 b.1 /\ rel BRel l a.2 b.2 -> rel (eqpair ARel BRel) l a b.
-Proof.
-  ssa.
-Qed.
+Proof. ssa. Qed.
 
-Lemma rel_eqpair_R2 : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a1 a2 b1 b2,  rel ARel l a1 a2 /\ rel BRel l b1 b2 \/ dis BRel l b1 /\ dis BRel l b2 -> rel (eqpair_R ARel BRel) l (a1,b1) (a2,b2).
-Proof.
-  ssa.
-Qed.
-
-Lemma rel_eqpair_R2' : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a1 a2 b1 b2, rel (eqpair_R ARel BRel) l (a1,a2) (b1,b2) -> rel ARel l a1 b1 /\ rel BRel l a2 b2  \/ dis BRel l a2 /\ dis BRel l b2.
-Proof.
-  ssa.
-Qed.
-
-Lemma rel_eqpair_L2 : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a1 a2 b1 b2,  rel ARel l a1 a2 /\ rel BRel l b1 b2 \/ dis ARel l a1 /\ dis ARel l a2 -> rel (eqpair_L ARel BRel) l (a1,b1) (a2,b2).
-Proof.
-  ssa.
-Qed.
-
-Lemma rel_eqpair_L2' : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a1 a2 b1 b2, rel (eqpair_L ARel BRel) l (a1,b1) (a2,b2) -> rel ARel l a1 a2 /\ rel BRel l b1 b2  \/ dis ARel l a1 /\ dis ARel l a2.
-Proof.
-  ssa.
-Qed.
+Lemma rel_eqpair_R2' : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a1 a2 b1 b2, rel (eqpair_R ARel BRel) l (a1,a2) (b1,b2) -> rel ARel l a1 b1 /\ rel BRel l a2 b2 \/ dis BRel l a2 /\ dis BRel l b2.
+Proof. ssa. Qed.
 
 Lemma rel_eqpair_LR : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, rel (eqpair_LR ARel BRel) l a b -> rel ARel l a.1 b.1 /\ rel BRel l a.2 b.2.
-Proof.
-  intros. case: H; ssa; eauto.
-Qed.
+Proof. intros. case: H; ssa; eauto. Qed.
 
 Lemma rel_eqpair_LR2 : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a1 a2 b1 b2,  rel ARel l a1 b1 /\ rel BRel l a2 b2 -> rel (eqpair_LR ARel BRel) l (a1,a2) (b1,b2).
-Proof.
-  intros. left. ssa.
-Qed.
+Proof. intros. left. ssa. Qed.
 
 Lemma dis_eqpair_R : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, dis (eqpair_R ARel BRel) l (a,b) -> dis BRel l b.
-Proof.  
-  intros. ssa.
-Qed.
-
-Lemma dis_eqpair_R2 : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, dis BRel l b -> dis (eqpair_R ARel BRel) l (a,b).
-Proof.  
-  intros. ssa.
-Qed.
-
-Lemma dis_eqpair_L : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, dis (eqpair_L ARel BRel) l (a,b) -> dis ARel l a.
-Proof.  
-  intros. ssa.
-Qed.
-
-Lemma dis_eqpair_L2 : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, dis ARel l a -> dis (eqpair_L ARel BRel) l (a,b).
-Proof.  
-  intros. ssa.
-Qed.
+Proof. intros. ssa. Qed.
 
 Lemma dis_eqpair_LR : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, dis (eqpair_LR ARel BRel) l (a,b) -> dis ARel l a /\ dis BRel l b.
-Proof.  
-  intros. ssa.
-Qed.
-
-Lemma dis_eqpair_LR2 : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l a b, dis ARel l a /\ dis BRel l b -> dis (eqpair_LR ARel BRel) l (a,b).
-Proof.  
-  intros. ssa.
-  Qed.
+Proof. intros. ssa. Qed.
 
 Lemma f_NI_id (A : Ty) B : @f_NI A A B B id.
-  rewrite /f_NI. done.
-Qed.
+Proof. rewrite /f_NI. done. Qed.
 
 Lemma f_PU_id (A : Ty) B : @f_PU A A B B id.
-  rewrite /f_PU. done.
-Qed.  
-Hint Resolve  f_NI_id f_PU_id.
+Proof. rewrite /f_PU. done. Qed.
+Hint Resolve f_NI_id f_PU_id.
 
 Ltac mrw := rewrite /f_NI /f_PU /fv_NI /f_EP.
 
-Lemma f_NI_snd_eqpair : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]), f_NI (eqpair ARel BRel) BRel snd. 
-Proof.
-mrw. ssa.
-Qed.
-
-Lemma f_NI_snd_eqpair_LR : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]), f_NI (eqpair_LR ARel BRel) BRel snd. 
-Proof.
-mrw. intros. apply rel_eqpair_LR in H. ssa.
-Qed.
-
-Hint Resolve f_NI_snd_eqpair f_NI_snd_eqpair_LR: tempdb.
-
-Lemma rel_eqsum : forall (A B : Ty) (a1 a2 : [A]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, rel ARel l a1 a2 -> rel (eqsum ARel BRel) l (inl a1) (inl a2). 
-Proof. ssa.
-Qed.
-
-Lemma rel_eqsum2 : forall (A B : Ty) (b1 b2 : [B]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, rel BRel l b1 b2 -> rel (eqsum ARel BRel) l (inr b1) (inr b2). 
-Proof. ssa.
-Qed.
-
-Lemma rel_eqsum' : forall (A B : Ty) (a1 a2 : [A]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l,rel (eqsum ARel BRel) l (inl a1) (inl a2) ->  rel ARel l a1 a2. 
-Proof. ssa.
-Qed.
-
-Lemma rel_eqsum2' : forall (A B : Ty) (b1 b2 : [B]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, rel (eqsum ARel BRel) l (inr b1) (inr b2) -> rel BRel l b1 b2. 
-Proof. ssa.
-Qed.
-
 Lemma rel_eqsum_LR : forall (A B : Ty) (a1 a2 : [A]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, rel ARel l a1 a2 -> rel (eqsum_LR ARel BRel) l (inl a1) (inl a2).
-Proof. ssa.
-Qed.
+Proof. ssa. Qed.
 
 Lemma rel_eqsum_LR2 : forall (A B : Ty) (b1 b2 : [B]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, rel BRel l b1 b2 -> rel (eqsum_LR ARel BRel) l (inr b1) (inr b2).
-Proof. ssa.
-Qed.
-
-Lemma rel_eqsum_LR' : forall (A B : Ty) (a1 a2 : [A]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l,rel (eqsum_LR ARel BRel) l (inl a1) (inl a2) ->  rel ARel l a1 a2.
-Proof. ssa.
-Qed.
+Proof. ssa. Qed.
 
 Lemma rel_eqsum_LR2' : forall (A B : Ty) (b1 b2 : [B]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, rel (eqsum_LR ARel BRel) l (inr b1) (inr b2) -> rel BRel l b1 b2.
-Proof. ssa.
-Qed.
+Proof. ssa. Qed.
 
 Lemma dis_eqsum_LR : forall (A B : Ty) (a : [A]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, dis ARel l a -> dis (eqsum_LR ARel BRel) l (inl a).
-Proof. ssa.
-Qed.
+Proof. ssa. Qed.
 
 Lemma dis_eqsum_LR2 : forall (A B : Ty) (a : [A]) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l, dis (eqsum_LR ARel BRel) l (inl a) -> dis ARel l a.
-Proof. ssa.
-Qed.
+Proof. ssa. Qed.
 
 Lemma eqsum_LR_split (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l i0 i1 :
   (forall b, ~ dis BRel l b) -> rel (eqsum_LR ARel BRel) l i0 i1 ->
@@ -1019,52 +812,20 @@ Proof.
   - by right; exists b, b'.
 Qed.
 
-Lemma rel_eqpair_to_L : forall (A B : Ty) (ARel : cEquiv [A]) (BRel : cEquiv [B]) l x y, rel (eqpair ARel BRel) l x y -> rel (eqpair_L ARel BRel) l x y.
-Proof.
-  ssa.
-Qed.
-
 Lemma simp_pair1 : forall (A B: Type) (a : A) (b : B), (a,b).1 = a.
-Proof. done.
-Qed.
+Proof. done. Qed.
 Lemma simp_pair2 : forall (A B: Type) (a : A) (b : B), (a,b).2 = b.
-Proof. done.
-Qed.
+Proof. done. Qed.
 
 Definition pair_rewr := (simp_pair1,simp_pair2).
 
 Lemma rel_eqmaybe_all : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel ARel l x y -> rel (eqmaybe_all ARel) l (Some x) (Some y).
-Proof. ssa.
-Qed.
+Proof. ssa. Qed.
 
 Lemma level_not : forall (l : level), ~ (l <> \bot) -> l = \bot.
   intros. de (eqVneq l \bot). exfalso. apply H. intro. subst. by rewrite eqxx in i.
 Qed.
 Hint Resolve level_not.
-
-Ltac inner_match H := match H with
-                      | context[match ?x with _ => _ end] => first [ inner_match x | idtac x;de x ]
-                      end.                                             
-
-Ltac temp_tac := (match reverse goal with
-                  | H : _ \/ _ |- _ => de H
-                  | H : match ?x with _ => _ end |- _ => de x
-                  | |- ?H => inner_match H
-                  end                      
-                  ;subst;ssa).
-
-Lemma rel_eqmaybe_nonbot_aux : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel (eqmaybe_nonbot ARel) l x y -> match x,y with
-                                                                                                      | Some x', Some y' => rel ARel l x' y'
-                                                                                                      | Some x', None => l = \bot /\ dis ARel l x'
-                                                                                                      | None, Some y' => l = \bot /\ dis ARel l y'
-                                                                                                      | None, None => True
-                                                                                                      end.
-Proof.
-  intros.
-  temp_tac.
-  temp_tac.
-  temp_tac.
-Qed.
 
 Lemma rel_eqmaybe_nonbot : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel (eqmaybe_nonbot ARel) l x y -> (exists x' y', x = Some x' /\ y = Some y' /\ rel ARel l x' y') \/
                                                                                                     (exists x', x = Some x' /\ y = None /\ l = \bot /\ dis ARel l x') \/
@@ -1073,27 +834,6 @@ Proof.
   intros. de x. de y. left. eauto.
   right. left. econ.  eauto.
   de y. right. right. econ. econ. eauto.
-Qed.
-
-Lemma rel_eqmaybe_nonbot2 : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel ARel l x y -> rel (eqmaybe_nonbot ARel) l (Some x) (Some y).
-Proof. ssa.
-Qed.
-
-Lemma rel_eqmaybe_nobody2 : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel ARel l x y -> rel (eqmaybe_nobody ARel) l (Some x) (Some y).
-Proof. ssa.
-Qed.
-
-Lemma rel_eqmaybe_all_aux : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel (eqmaybe_all ARel) l x y -> match x,y with
-                                                                                              | Some x', Some y' => rel ARel l x' y'
-                                                                                              | Some x', None => dis ARel l x'
-                                                                                              | None, Some y' => dis ARel l y'
-                                                                                              | None, None => True
-                                                                                              end.
-Proof.
-  intros.
-  temp_tac.
-  temp_tac.
-  temp_tac.
 Qed.
 
 Lemma rel_eqmaybe_all2 : forall (A : Ty) (ARel : cEquiv [A]) l x y, rel (eqmaybe_all ARel) l x y -> (exists x' y', x = Some x' /\ y = Some y' /\ rel ARel l x' y') \/
@@ -1113,21 +853,6 @@ Proof.
   left. eauto.
   de y.
 Qed.
-
-Lemma dis_eqmaybe_all : forall (A : Ty) (ARel : cEquiv [A]) l v, dis (eqmaybe_all ARel) l v -> exists v', v = Some v' /\ dis ARel l v'.
-Proof.
-  intros. ssa. de v. econ. eauto.
-Qed.
-
-Lemma dis_eqmaybe_all2 : forall (A : Ty) (ARel : cEquiv [A]) l x, dis ARel l x -> dis (eqmaybe_all ARel) l (Some x). 
-Proof.
-  intros. ssa. 
-Qed.
-
-Lemma dis_eqmaybe_nobody2 : forall (A : Ty) (ARel : cEquiv [A]) l x, dis ARel l x -> dis (eqmaybe_nobody ARel) l (Some x). 
-Proof.
-  intros. ssa. 
-Qed.    
 
 Definition is_inl (A B : Set) (x : A + B) := if x is inl _ then true else false.
 Definition is_inr (A B : Set) (x : A + B) := if x is inr _ then true else false.
