@@ -25,5 +25,6 @@ Requires Rocq 9.0.1, Mathematical Components 2.5.0, Hierarchy Builder 1.10.1,
 repository root:
 
 ```bash
+rocq makefile -f _CoqProject -o Makefile
 make
 ```
